@@ -59,8 +59,8 @@ async function loadScene() {
     
     // Берем средний цвет текстуры для заливки
     const colors = s.textures[f.texture]?.colors || [0x333333];
-    const avgColor = colors.reduce((a, b) => a + b, 0) / colors.length;
-    const hex = '#' + Math.floor(avgColor).toString(16).padStart(6, '0');
+    const hex = '#151515';
+    
 
     return {
       id: f.id, pts,
@@ -303,8 +303,8 @@ function render3D() {
     ctx.fill();
     
     // Контур (белый, как в AutoCAD)
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#e8e8e8';
+    ctx.lineWidth = 1.2;
     ctx.stroke();
   }
 }
