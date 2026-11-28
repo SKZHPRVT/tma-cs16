@@ -5,84 +5,87 @@ const ctx = canvas.getContext('2d', { alpha: false });
 const overlay = document.getElementById('rotate-overlay');
 let W, H, DPR;
 
-// Проверка ориентации (через JS, без CSS @media)
 function checkOrientation() {
   const isPortrait = window.innerHeight > window.innerWidth;
-  if (isPortrait) {
-    overlay.style.display = 'flex';
-  } else {
-    overlay.style.display = 'none';
-  }
+  if (isPortrait) overlay.style.display = 'flex';
+  else overlay.style.display = 'none';
 }
 
 function resize() {
   DPR = window.devicePixelRatio || 1;
-  W = window.innerWidth;
-  H = window.innerHeight;
-  canvas.width = W * DPR;
-  canvas.height = H * DPR;
-  canvas.style.width = W + 'px';
-  canvas.style.height = H + 'px';
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  
   checkOrientation();
-  console.log(`[resize] ${W}x${H} (portrait: ${H > W})`);
 }
-
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 100));
-if (window.visualViewport) {
-  window.visualViewport.addEventListener('resize', () => setTimeout(resize, 100));
-}
-
+if (window.visualViewport) window.visualViewport.addEventListener('resize', () => setTimeout(resize, 100));
 resize();
 
 const state = {
-  player: {
-    x: 0, y: 0, z: 64,
-    yaw: 0, pitch: 0,
-    speed: 250, crouched: false, hp: 100,
-    ammo: 30, reserve: 90, money: 800
-  },
+  player: { x: 0, y: 0, z: 64, yaw: 0, pitch: 0, speed: 250, crouched: false, hp: 100, ammo: 30, reserve: 90, money: 800 },
   input: { forward: 0, strafe: 0, fire: false, duck: false, walk: false },
   look: { dx: 0, dy: 0 },
-  scene: null,
-  faces: [],
-  mapBounds: null,
-  fps: 0,
-  _lastFps: performance.now(),
-  _frames: 0,
+  scene: null, faces: [], walls2D: [], mapBounds: null,
+  fps: 0, _lastFps: performance.now(), _frames: 0,
 };
 
+// Пересечение отрезков
+function intersects(x1, y1, x2, y2, x3, y3, x4, y4) {
+  const det = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3);
+  if (Math.abs(det) < 1e-6) return false;
+  const t = ((x3 - x1) * (y4 - y3) - (y3 - y1) * (x4 - x3)) / det;
+  const u = ((x3 - x1) * (y2 - y1) - (y3 - y1) * (x2 - x1)) / det;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
+
 async function loadScene() {
-  console.log('Загрузка scene.json...');
-  const res = await fetch('scene.json?v=7');
-  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const res = await fetch('scene.json?v=8');
   const s = await res.json();
   state.scene = s;
+
   state.faces = s.faces.map(f => {
     const pts = f.points;
     let cx = 0, cy = 0, cz = 0;
     for (const p of pts) { cx += p[0]; cy += p[1]; cz += p[2]; }
     const n = pts.length;
     cx /= n; cy /= n; cz /= n;
-    return {
-      id: f.id, pts,
-      nx: f.normal[0], ny: f.normal[1], nz: f.normal[2],
-      cx, cy, cz
-    };
+    return { id: f.id, pts, nx: f.normal[0], ny: f.normal[1], nz: f.normal[2], cx, cy, cz };
   });
+
+  // Стены для 2D-коллизий (только вертикальные полигоны)
+  state.walls2D = [];
+  for (const f of state.faces) {
+    if (Math.abs(f.nz) > 0.9) continue; // Пропускаем пол и потолок
+    for (let i = 0; i < f.pts.length; i++) {
+      const p1 = f.pts[i];
+      const p2 = f.pts[(i + 1) % f.pts.length];
+      state.walls2D.push({ x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1] });
+    }
+  }
+
   state.mapBounds = s.bounds;
-  const b = s.bounds;
-  state.player.x = (b[0][0] + b[1][0]) / 2;
-  state.player.y = (b[0][1] + b[1][1]) / 2;
-  state.player.z = 64;
+  
+  // СПАВН: ищем в entities (info_player_start / info_player_deathmatch)
+  let spawn = { x: 0, y: 0, z: 64 };
+  if (s.entities) {
+    const ent = s.entities.find(e => e.classname === 'info_player_start') || 
+                s.entities.find(e => e.classname === 'info_player_deathmatch');
+    if (ent && ent.origin) {
+      const parts = ent.origin.trim().split(/\s+/).map(Number);
+      if (parts.length >= 3) {
+        spawn.x = parts[0]; spawn.y = parts[1]; spawn.z = parts[2] + 36;
+      }
+    }
+  }
+  state.player.x = spawn.x;
+  state.player.y = spawn.y;
+  state.player.z = spawn.z;
   state.player.yaw = 0;
 }
-loadScene().catch(err => {
-  console.error('Ошибка загрузки:', err);
-  document.getElementById('stats').innerText = 'Ошибка: ' + err.message;
-});
+loadScene().catch(err => console.error(err));
 
 // --- Управление ---
 const joyEl = document.getElementById('joystick');
@@ -119,6 +122,7 @@ function joyEnd(e) {
 joyEl.addEventListener('pointerup', joyEnd);
 joyEl.addEventListener('pointercancel', joyEnd);
 
+// Обзор (ИНВЕРСИЯ ИСПРАВЛЕНА)
 let lookId = null, lookLast = null;
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerId === joyId) return;
@@ -131,7 +135,7 @@ canvas.addEventListener('pointermove', e => {
   const dx = e.clientX - lookLast.x;
   const dy = e.clientY - lookLast.y;
   lookLast = { x: e.clientX, y: e.clientY };
-  state.look.dx += dx * 0.0024;
+  state.look.dx -= dx * 0.0024; // МИНУС для исправления инверсии
   state.look.dy += dy * 0.0024;
 });
 function lookEnd(e) {
@@ -141,6 +145,7 @@ function lookEnd(e) {
 canvas.addEventListener('pointerup', lookEnd);
 canvas.addEventListener('pointercancel', lookEnd);
 
+// Кнопки
 document.getElementById('fire').addEventListener('pointerdown', e => {
   state.input.fire = true;
   if (state.player.ammo > 0) {
@@ -151,15 +156,12 @@ document.getElementById('fire').addEventListener('pointerdown', e => {
   e.preventDefault();
 }, { passive: false });
 document.getElementById('fire').addEventListener('pointerup', () => state.input.fire = false);
-document.getElementById('fire').addEventListener('pointercancel', () => state.input.fire = false);
-
 document.getElementById('crouch').addEventListener('pointerdown', e => {
   state.input.duck = !state.input.duck;
   state.player.crouched = state.input.duck;
   e.currentTarget.style.background = state.input.duck ? 'rgba(90,103,216,0.8)' : 'rgba(34,34,34,0.85)';
   e.preventDefault();
 }, { passive: false });
-
 document.getElementById('run').addEventListener('pointerdown', e => {
   state.input.walk = !state.input.walk;
   state.player.speed = state.input.walk ? 130 : 250;
@@ -175,8 +177,7 @@ function updatePlayer(dt) {
   const p = state.player;
   p.yaw = (p.yaw + state.look.dx) % (Math.PI * 2);
   p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch - state.look.dy));
-  state.look.dx = 0;
-  state.look.dy = 0;
+  state.look.dx = 0; state.look.dy = 0;
 
   const cos = Math.cos(p.yaw), sin = Math.sin(p.yaw);
   let mx = (state.input.strafe * cos - state.input.forward * sin);
@@ -185,13 +186,29 @@ function updatePlayer(dt) {
   if (len > 0) { mx /= len; my /= len; }
 
   const speed = p.crouched ? 110 : (state.input.walk ? 130 : 250);
-  p.x += mx * speed * dt;
-  p.y += my * speed * dt;
+  const nextX = p.x + mx * speed * dt;
+  const nextY = p.y + my * speed * dt;
 
+  // Коллизии (2D)
+  let collideX = false;
+  let collideY = false;
+  const radius = 16;
+
+  for (const wall of state.walls2D) {
+    // Проверяем X
+    if (!collideX && intersects(p.x, p.y, nextX, p.y, wall.x1, wall.y1, wall.x2, wall.y2)) collideX = true;
+    // Проверяем Y
+    if (!collideY && intersects(p.x, p.y, p.x, nextY, wall.x1, wall.y1, wall.x2, wall.y2)) collideY = true;
+  }
+
+  if (!collideX) p.x = nextX;
+  if (!collideY) p.y = nextY;
+
+  // Границы карты
   if (state.mapBounds) {
     const b = state.mapBounds;
-    p.x = Math.max(b[0][0] + 16, Math.min(b[1][0] - 16, p.x));
-    p.y = Math.max(b[0][1] + 16, Math.min(b[1][1] - 16, p.y));
+    p.x = Math.max(b[0][0] + radius, Math.min(b[1][0] - radius, p.x));
+    p.y = Math.max(b[0][1] + radius, Math.min(b[1][1] - radius, p.y));
   }
 }
 
