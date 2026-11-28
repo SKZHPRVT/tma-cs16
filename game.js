@@ -6,8 +6,7 @@ const overlay = document.getElementById('rotate-overlay');
 let W, H, DPR;
 
 function checkOrientation() {
-  const isPortrait = window.innerHeight > window.innerWidth;
-  if (isPortrait) overlay.style.display = 'flex';
+  if (window.innerHeight > window.innerWidth) overlay.style.display = 'flex';
   else overlay.style.display = 'none';
 }
 
@@ -25,14 +24,19 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', () =
 resize();
 
 const state = {
-  player: { x: 0, y: 0, z: 64, yaw: 0, pitch: 0, speed: 250, crouched: false, hp: 100, ammo: 30, reserve: 90, money: 800 },
+  player: { 
+    x: 0, y: 0, z: 64, 
+    vx: 0, vy: 0, vz: 0, // Скорости
+    yaw: 0, pitch: 0, 
+    speed: 250, crouched: false, hp: 100, ammo: 30, reserve: 90, money: 800,
+    onGround: false
+  },
   input: { forward: 0, strafe: 0, fire: false, duck: false, walk: false },
   look: { dx: 0, dy: 0 },
   scene: null, faces: [], walls2D: [], mapBounds: null,
   fps: 0, _lastFps: performance.now(), _frames: 0,
 };
 
-// Пересечение отрезков
 function intersects(x1, y1, x2, y2, x3, y3, x4, y4) {
   const det = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3);
   if (Math.abs(det) < 1e-6) return false;
@@ -41,8 +45,34 @@ function intersects(x1, y1, x2, y2, x3, y3, x4, y4) {
   return t >= 0 && t <= 1 && u >= 0 && u <= 1;
 }
 
+// Поиск высоты пола под игроком (Raycast вниз)
+function getFloorHeight(x, y, currentZ) {
+  let floor = -9999;
+  for (const f of state.faces) {
+    // Ищем только горизонтальные полигоны (пол)
+    if (Math.abs(f.nz) < 0.9) continue;
+    
+    // Проверяем, находится ли точка (x,y) внутри полигона (2D)
+    let inside = false;
+    for (let i = 0, j = f.pts.length - 1; i < f.pts.length; j = i++) {
+      const xi = f.pts[i][0], yi = f.pts[i][1];
+      const xj = f.pts[j][0], yj = f.pts[j][1];
+      const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+      if (intersect) inside = !inside;
+    }
+    if (inside) {
+      // Если точка внутри, проверяем высоту (берем Z первой точки, предполагаем, что пол плоский)
+      const h = f.pts[0][2];
+      if (h <= currentZ + 20 && h > floor) {
+        floor = h;
+      }
+    }
+  }
+  return floor === -9999 ? 0 : floor; // Если пола нет, ставим 0
+}
+
 async function loadScene() {
-  const res = await fetch('scene.json?v=8');
+  const res = await fetch('scene.json?v=9');
   const s = await res.json();
   state.scene = s;
 
@@ -55,10 +85,9 @@ async function loadScene() {
     return { id: f.id, pts, nx: f.normal[0], ny: f.normal[1], nz: f.normal[2], cx, cy, cz };
   });
 
-  // Стены для 2D-коллизий (только вертикальные полигоны)
   state.walls2D = [];
   for (const f of state.faces) {
-    if (Math.abs(f.nz) > 0.9) continue; // Пропускаем пол и потолок
+    if (Math.abs(f.nz) > 0.9) continue;
     for (let i = 0; i < f.pts.length; i++) {
       const p1 = f.pts[i];
       const p2 = f.pts[(i + 1) % f.pts.length];
@@ -68,22 +97,24 @@ async function loadScene() {
 
   state.mapBounds = s.bounds;
   
-  // СПАВН: ищем в entities (info_player_start / info_player_deathmatch)
-  let spawn = { x: 0, y: 0, z: 64 };
+  let spawn = { x: 0, y: 0, z: 0 };
   if (s.entities) {
     const ent = s.entities.find(e => e.classname === 'info_player_start') || 
                 s.entities.find(e => e.classname === 'info_player_deathmatch');
     if (ent && ent.origin) {
       const parts = ent.origin.trim().split(/\s+/).map(Number);
       if (parts.length >= 3) {
-        spawn.x = parts[0]; spawn.y = parts[1]; spawn.z = parts[2] + 36;
+        spawn.x = parts[0]; spawn.y = parts[1]; spawn.z = parts[2];
       }
     }
   }
   state.player.x = spawn.x;
   state.player.y = spawn.y;
-  state.player.z = spawn.z;
+  state.player.z = spawn.z + 32; // Ставим чуть выше пола
   state.player.yaw = 0;
+  
+  // Сразу находим пол под спавном
+  state.player.z = getFloorHeight(state.player.x, state.player.y, state.player.z) + 36;
 }
 loadScene().catch(err => console.error(err));
 
@@ -122,7 +153,7 @@ function joyEnd(e) {
 joyEl.addEventListener('pointerup', joyEnd);
 joyEl.addEventListener('pointercancel', joyEnd);
 
-// Обзор (ИНВЕРСИЯ ИСПРАВЛЕНА)
+// Обзор
 let lookId = null, lookLast = null;
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerId === joyId) return;
@@ -135,7 +166,7 @@ canvas.addEventListener('pointermove', e => {
   const dx = e.clientX - lookLast.x;
   const dy = e.clientY - lookLast.y;
   lookLast = { x: e.clientX, y: e.clientY };
-  state.look.dx -= dx * 0.0024; // МИНУС для исправления инверсии
+  state.look.dx -= dx * 0.0024;
   state.look.dy += dy * 0.0024;
 });
 function lookEnd(e) {
@@ -175,10 +206,17 @@ document.getElementById('close-menu').onclick = () => menu.classList.remove('ope
 
 function updatePlayer(dt) {
   const p = state.player;
+  
+  // Вращение
   p.yaw = (p.yaw + state.look.dx) % (Math.PI * 2);
   p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch - state.look.dy));
   state.look.dx = 0; state.look.dy = 0;
 
+  // Гравитация
+  const GRAVITY = 800;
+  p.vz -= GRAVITY * dt;
+
+  // Горизонтальное движение
   const cos = Math.cos(p.yaw), sin = Math.sin(p.yaw);
   let mx = (state.input.strafe * cos - state.input.forward * sin);
   let my = (state.input.strafe * sin + state.input.forward * cos);
@@ -189,26 +227,30 @@ function updatePlayer(dt) {
   const nextX = p.x + mx * speed * dt;
   const nextY = p.y + my * speed * dt;
 
-  // Коллизии (2D)
-  let collideX = false;
-  let collideY = false;
+  // Коллизии X/Y
+  let collideX = false, collideY = false;
   const radius = 16;
 
   for (const wall of state.walls2D) {
-    // Проверяем X
     if (!collideX && intersects(p.x, p.y, nextX, p.y, wall.x1, wall.y1, wall.x2, wall.y2)) collideX = true;
-    // Проверяем Y
     if (!collideY && intersects(p.x, p.y, p.x, nextY, wall.x1, wall.y1, wall.x2, wall.y2)) collideY = true;
   }
 
   if (!collideX) p.x = nextX;
   if (!collideY) p.y = nextY;
 
-  // Границы карты
-  if (state.mapBounds) {
-    const b = state.mapBounds;
-    p.x = Math.max(b[0][0] + radius, Math.min(b[1][0] - radius, p.x));
-    p.y = Math.max(b[0][1] + radius, Math.min(b[1][1] - radius, p.y));
+  // Вертикальное движение (гравитация + пол)
+  p.z += p.vz * dt;
+  
+  const floorHeight = getFloorHeight(p.x, p.y, p.z);
+  const eyeHeight = p.crouched ? 18 : 36; // Высота глаз (присед ниже)
+  
+  if (p.z <= floorHeight + eyeHeight) {
+    p.z = floorHeight + eyeHeight;
+    p.vz = 0;
+    p.onGround = true;
+  } else {
+    p.onGround = false;
   }
 }
 
@@ -259,26 +301,31 @@ function render3D() {
       if (y2 > maxD) maxD = y2;
     }
     if (!ok) continue;
-    visible.push({ proj: projected, depth: maxD });
+    visible.push({ proj: projected, depth: maxD, nz: f.nz });
   }
 
   visible.sort((a, b) => b.depth - a.depth);
 
-  ctx.strokeStyle = '#e8e8e8';
-  ctx.lineWidth = 1.2;
-
+  // Рисуем пол и стены с разной штриховкой
   for (const v of visible) {
     const pts = v.proj;
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     ctx.closePath();
-    ctx.fillStyle = '#141414';
+    
+    // Если это пол (нормаль Z > 0), заливаем чуть светлее, стены — темнее
+    ctx.fillStyle = v.nz > 0.9 ? '#1a1a1a' : '#141414';
     ctx.fill();
+    
+    // Обводка
+    ctx.strokeStyle = '#e8e8e8';
+    ctx.lineWidth = 1.2;
     ctx.stroke();
   }
 }
 
+// ... (HUD и loop остаются без изменений) ...
 function renderHUD() {
   const p = state.player;
   ctx.strokeStyle = '#00ff00';
@@ -295,12 +342,6 @@ function renderHUD() {
   ctx.fillRect(20, barY, barW, barH);
   ctx.strokeStyle = '#555';
   ctx.strokeRect(20, barY, barW, barH);
-
-  ctx.beginPath();
-  ctx.moveTo(200, barY); ctx.lineTo(200, barY + barH);
-  ctx.moveTo(400, barY); ctx.lineTo(400, barY + barH);
-  ctx.moveTo(W - 250, barY); ctx.lineTo(W - 250, barY + barH);
-  ctx.stroke();
 
   ctx.fillStyle = '#fff';
   ctx.font = '14px ui-monospace, monospace';
