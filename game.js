@@ -26,10 +26,9 @@ resize();
 const state = {
   player: { 
     x: 0, y: 0, z: 64, 
-    vx: 0, vy: 0, vz: 0, // Скорости
+    vz: 0, // Вертикальная скорость (для гравитации)
     yaw: 0, pitch: 0, 
-    speed: 250, crouched: false, hp: 100, ammo: 30, reserve: 90, money: 800,
-    onGround: false
+    speed: 250, crouched: false, hp: 100, ammo: 30, reserve: 90, money: 800
   },
   input: { forward: 0, strafe: 0, fire: false, duck: false, walk: false },
   look: { dx: 0, dy: 0 },
@@ -37,6 +36,7 @@ const state = {
   fps: 0, _lastFps: performance.now(), _frames: 0,
 };
 
+// Пересечение отрезков (для коллизий)
 function intersects(x1, y1, x2, y2, x3, y3, x4, y4) {
   const det = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3);
   if (Math.abs(det) < 1e-6) return false;
@@ -46,13 +46,13 @@ function intersects(x1, y1, x2, y2, x3, y3, x4, y4) {
 }
 
 // Поиск высоты пола под игроком (Raycast вниз)
-function getFloorHeight(x, y, currentZ) {
+function getFloorHeight(x, y) {
   let floor = -9999;
   for (const f of state.faces) {
-    // Ищем только горизонтальные полигоны (пол)
-    if (Math.abs(f.nz) < 0.9) continue;
+    // Ищем только горизонтальные поверхности (пол)
+    if (f.nz < 0.9) continue; 
     
-    // Проверяем, находится ли точка (x,y) внутри полигона (2D)
+    // Проверяем, находится ли точка (x,y) внутри полигона пола
     let inside = false;
     for (let i = 0, j = f.pts.length - 1; i < f.pts.length; j = i++) {
       const xi = f.pts[i][0], yi = f.pts[i][1];
@@ -61,18 +61,15 @@ function getFloorHeight(x, y, currentZ) {
       if (intersect) inside = !inside;
     }
     if (inside) {
-      // Если точка внутри, проверяем высоту (берем Z первой точки, предполагаем, что пол плоский)
-      const h = f.pts[0][2];
-      if (h <= currentZ + 20 && h > floor) {
-        floor = h;
-      }
+      const h = f.pts[0][2]; // Высота полигона (берем Z первой точки)
+      if (h > floor) floor = h;
     }
   }
-  return floor === -9999 ? 0 : floor; // Если пола нет, ставим 0
+  return floor === -9999 ? 0 : floor;
 }
 
 async function loadScene() {
-  const res = await fetch('scene.json?v=9');
+  const res = await fetch('scene.json?v=10');
   const s = await res.json();
   state.scene = s;
 
@@ -87,7 +84,7 @@ async function loadScene() {
 
   state.walls2D = [];
   for (const f of state.faces) {
-    if (Math.abs(f.nz) > 0.9) continue;
+    if (Math.abs(f.nz) > 0.9) continue; // Пропускаем пол и потолок
     for (let i = 0; i < f.pts.length; i++) {
       const p1 = f.pts[i];
       const p2 = f.pts[(i + 1) % f.pts.length];
@@ -97,6 +94,7 @@ async function loadScene() {
 
   state.mapBounds = s.bounds;
   
+  // Ищем спавн
   let spawn = { x: 0, y: 0, z: 0 };
   if (s.entities) {
     const ent = s.entities.find(e => e.classname === 'info_player_start') || 
@@ -108,17 +106,17 @@ async function loadScene() {
       }
     }
   }
+  
   state.player.x = spawn.x;
   state.player.y = spawn.y;
-  state.player.z = spawn.z + 32; // Ставим чуть выше пола
+  // Ставим на пол
+  const floorZ = getFloorHeight(spawn.x, spawn.y);
+  state.player.z = floorZ + 36; 
   state.player.yaw = 0;
-  
-  // Сразу находим пол под спавном
-  state.player.z = getFloorHeight(state.player.x, state.player.y, state.player.z) + 36;
 }
 loadScene().catch(err => console.error(err));
 
-// --- Управление ---
+// Управление джойстиком
 const joyEl = document.getElementById('joystick');
 const stickEl = document.getElementById('stick');
 let joyId = null, joyCenter = null;
@@ -153,7 +151,7 @@ function joyEnd(e) {
 joyEl.addEventListener('pointerup', joyEnd);
 joyEl.addEventListener('pointercancel', joyEnd);
 
-// Обзор
+// Обзор мышью/свайпом
 let lookId = null, lookLast = null;
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerId === joyId) return;
@@ -166,7 +164,7 @@ canvas.addEventListener('pointermove', e => {
   const dx = e.clientX - lookLast.x;
   const dy = e.clientY - lookLast.y;
   lookLast = { x: e.clientX, y: e.clientY };
-  state.look.dx -= dx * 0.0024;
+  state.look.dx -= dx * 0.0024; // Инверсия
   state.look.dy += dy * 0.0024;
 });
 function lookEnd(e) {
@@ -207,14 +205,10 @@ document.getElementById('close-menu').onclick = () => menu.classList.remove('ope
 function updatePlayer(dt) {
   const p = state.player;
   
-  // Вращение
+  // Поворот
   p.yaw = (p.yaw + state.look.dx) % (Math.PI * 2);
   p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch - state.look.dy));
   state.look.dx = 0; state.look.dy = 0;
-
-  // Гравитация
-  const GRAVITY = 800;
-  p.vz -= GRAVITY * dt;
 
   // Горизонтальное движение
   const cos = Math.cos(p.yaw), sin = Math.sin(p.yaw);
@@ -229,7 +223,7 @@ function updatePlayer(dt) {
 
   // Коллизии X/Y
   let collideX = false, collideY = false;
-  const radius = 16;
+  const radius = 16; // Радиус игрока
 
   for (const wall of state.walls2D) {
     if (!collideX && intersects(p.x, p.y, nextX, p.y, wall.x1, wall.y1, wall.x2, wall.y2)) collideX = true;
@@ -239,19 +233,20 @@ function updatePlayer(dt) {
   if (!collideX) p.x = nextX;
   if (!collideY) p.y = nextY;
 
-  // Вертикальное движение (гравитация + пол)
-  p.z += p.vz * dt;
-  
-  const floorHeight = getFloorHeight(p.x, p.y, p.z);
-  const eyeHeight = p.crouched ? 18 : 36; // Высота глаз (присед ниже)
-  
-  if (p.z <= floorHeight + eyeHeight) {
-    p.z = floorHeight + eyeHeight;
-    p.vz = 0;
-    p.onGround = true;
-  } else {
-    p.onGround = false;
+  // Ограничиваем по границам карты
+  if (state.mapBounds) {
+    const b = state.mapBounds;
+    p.x = Math.max(b[0][0] + radius, Math.min(b[1][0] - radius, p.x));
+    p.y = Math.max(b[0][1] + radius, Math.min(b[1][1] - radius, p.y));
   }
+
+  // Гравитация и привязка к полу (Raycast)
+  const floorHeight = getFloorHeight(p.x, p.y);
+  const eyeHeight = p.crouched ? 24 : 36; // Высота глаз над полом
+  const targetZ = floorHeight + eyeHeight;
+
+  // Плавное опускание/поднятие (например, на ступеньках)
+  p.z += (targetZ - p.z) * 15 * dt;
 }
 
 const FOV = 90 * Math.PI / 180;
@@ -306,7 +301,6 @@ function render3D() {
 
   visible.sort((a, b) => b.depth - a.depth);
 
-  // Рисуем пол и стены с разной штриховкой
   for (const v of visible) {
     const pts = v.proj;
     ctx.beginPath();
@@ -314,18 +308,16 @@ function render3D() {
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     ctx.closePath();
     
-    // Если это пол (нормаль Z > 0), заливаем чуть светлее, стены — темнее
+    // Пол светлее, стены темнее (чтобы было видно глубину)
     ctx.fillStyle = v.nz > 0.9 ? '#1a1a1a' : '#141414';
     ctx.fill();
     
-    // Обводка
     ctx.strokeStyle = '#e8e8e8';
     ctx.lineWidth = 1.2;
     ctx.stroke();
   }
 }
 
-// ... (HUD и loop остаются без изменений) ...
 function renderHUD() {
   const p = state.player;
   ctx.strokeStyle = '#00ff00';
