@@ -2,7 +2,18 @@ const tg = window.Telegram?.WebApp;
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
+const overlay = document.getElementById('rotate-overlay');
 let W, H, DPR;
+
+// Проверка ориентации (через JS, без CSS @media)
+function checkOrientation() {
+  const isPortrait = window.innerHeight > window.innerWidth;
+  if (isPortrait) {
+    overlay.style.display = 'flex';
+  } else {
+    overlay.style.display = 'none';
+  }
+}
 
 function resize() {
   DPR = window.devicePixelRatio || 1;
@@ -14,11 +25,10 @@ function resize() {
   canvas.style.height = H + 'px';
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   
-  // Логируем размеры (видно в консоли Telegram)
+  checkOrientation();
   console.log(`[resize] ${W}x${H} (portrait: ${H > W})`);
 }
 
-// Слушаем все возможные события изменения экрана (как в rally-tma)
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 100));
 if (window.visualViewport) {
@@ -46,7 +56,7 @@ const state = {
 
 async function loadScene() {
   console.log('Загрузка scene.json...');
-  const res = await fetch('scene.json?v=6');
+  const res = await fetch('scene.json?v=7');
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const s = await res.json();
   state.scene = s;
