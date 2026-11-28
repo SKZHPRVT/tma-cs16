@@ -39,10 +39,9 @@ const state = {
   _frames: 0,
 };
 
-// ---------- Загрузка карты ----------
 async function loadScene() {
   console.log('Загрузка scene.json...');
-  const res = await fetch('scene.json');
+  const res = await fetch('scene.json?v=4');
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const s = await res.json();
   state.scene = s;
@@ -75,7 +74,7 @@ loadScene().catch(err => {
   document.getElementById('stats').innerText = 'Ошибка: ' + err.message;
 });
 
-// ---------- Управление (Джойстик) ----------
+// --- Управление ---
 const joyEl = document.getElementById('joystick');
 const stickEl = document.getElementById('stick');
 let joyId = null, joyCenter = null;
@@ -110,7 +109,6 @@ function joyEnd(e) {
 joyEl.addEventListener('pointerup', joyEnd);
 joyEl.addEventListener('pointercancel', joyEnd);
 
-// ---------- Управление (Обзор) ----------
 let lookId = null, lookLast = null;
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerId === joyId) return;
@@ -133,7 +131,6 @@ function lookEnd(e) {
 canvas.addEventListener('pointerup', lookEnd);
 canvas.addEventListener('pointercancel', lookEnd);
 
-// ---------- Кнопки ----------
 document.getElementById('fire').addEventListener('pointerdown', e => {
   state.input.fire = true;
   if (state.player.ammo > 0) {
@@ -144,6 +141,7 @@ document.getElementById('fire').addEventListener('pointerdown', e => {
   e.preventDefault();
 }, { passive: false });
 document.getElementById('fire').addEventListener('pointerup', () => state.input.fire = false);
+document.getElementById('fire').addEventListener('pointercancel', () => state.input.fire = false);
 
 document.getElementById('crouch').addEventListener('pointerdown', e => {
   state.input.duck = !state.input.duck;
@@ -159,15 +157,12 @@ document.getElementById('run').addEventListener('pointerdown', e => {
   e.preventDefault();
 }, { passive: false });
 
-// Меню
 const menu = document.getElementById('menu');
 document.getElementById('menu-btn').onclick = () => menu.classList.toggle('open');
 document.getElementById('close-menu').onclick = () => menu.classList.remove('open');
 
-// ---------- Логика ----------
 function updatePlayer(dt) {
   const p = state.player;
-  
   p.yaw = (p.yaw + state.look.dx) % (Math.PI * 2);
   p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch - state.look.dy));
   state.look.dx = 0;
@@ -176,27 +171,20 @@ function updatePlayer(dt) {
   const cos = Math.cos(p.yaw), sin = Math.sin(p.yaw);
   let mx = (state.input.strafe * cos - state.input.forward * sin);
   let my = (state.input.strafe * sin + state.input.forward * cos);
-  
   const len = Math.hypot(mx, my);
   if (len > 0) { mx /= len; my /= len; }
 
   const speed = p.crouched ? 110 : (state.input.walk ? 130 : 250);
-  
-  // Проверка коллизий (очень простая, по сетке стен)
-  const nextX = p.x + mx * speed * dt;
-  const nextY = p.y + my * speed * dt;
-  
-  // Пока используем только границы карты
+  p.x += mx * speed * dt;
+  p.y += my * speed * dt;
+
   if (state.mapBounds) {
     const b = state.mapBounds;
-    p.x = Math.max(b[0][0] + 16, Math.min(b[1][0] - 16, nextX));
-    p.y = Math.max(b[0][1] + 16, Math.min(b[1][1] - 16, nextY));
-  } else {
-    p.x = nextX; p.y = nextY;
+    p.x = Math.max(b[0][0] + 16, Math.min(b[1][0] - 16, p.x));
+    p.y = Math.max(b[0][1] + 16, Math.min(b[1][1] - 16, p.y));
   }
 }
 
-// ---------- 3D-Рендер ----------
 const FOV = 90 * Math.PI / 180;
 const NEAR = 8;
 const FAR = 5000;
@@ -208,7 +196,6 @@ function render3D() {
 
   ctx.fillStyle = '#0a0a0a'; // Чёрный фон
   ctx.fillRect(0, 0, W, H);
-  
   if (!state.faces.length) return;
 
   const focal = (H / 2) / Math.tan(FOV / 2);
@@ -219,11 +206,7 @@ function render3D() {
 
   for (const f of state.faces) {
     const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
-    
-    // Backface culling
     if (f.nx * vx + f.ny * vy + f.nz * vz > 0) continue;
-
-    // Отсечение по дистанции
     if (vx*vx + vy*vy + vz*vz > FAR*FAR) continue;
 
     const n = f.pts.length;
@@ -236,13 +219,9 @@ function render3D() {
       const dx = pt[0] - eyeX;
       const dy = pt[1] - eyeY;
       const dz = pt[2] - eyeZ;
-
-      // Yaw
       const x1 = dx * cosY - dy * sinY;
       const y1 = dx * sinY + dy * cosY;
       const z1 = dz;
-
-      // Pitch
       const y2 = y1 * cosP - z1 * sinP;
       const z2 = y1 * sinP + z1 * cosP;
 
@@ -251,19 +230,16 @@ function render3D() {
       const sx = W / 2 + (x1 / y2) * focal;
       const sy = H / 2 - (z2 / y2) * focal;
       projected[i] = { x: sx, y: sy };
-      
       if (y2 > maxD) maxD = y2;
     }
     if (!ok) continue;
-
     visible.push({ proj: projected, depth: maxD });
   }
 
   visible.sort((a, b) => b.depth - a.depth);
 
-  // Рисуем строго чёрно-белым (CAD-стиль)
-  ctx.strokeStyle = '#ffffff'; // Белый контур
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#e8e8e8';
+  ctx.lineWidth = 1.2;
 
   for (const v of visible) {
     const pts = v.proj;
@@ -271,19 +247,14 @@ function render3D() {
     ctx.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     ctx.closePath();
-    
-    ctx.fillStyle = '#141414'; // Тёмная заливка
+    ctx.fillStyle = '#141414';
     ctx.fill();
-    
-    ctx.stroke(); // Контур
+    ctx.stroke();
   }
 }
 
-// ---------- HUD ----------
 function renderHUD() {
   const p = state.player;
-  
-  // Прицел
   ctx.strokeStyle = '#00ff00';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -291,14 +262,9 @@ function renderHUD() {
   ctx.moveTo(W / 2, H / 2 - 10); ctx.lineTo(W / 2, H / 2 + 10);
   ctx.stroke();
 
-  // FPS
-  document.getElementById('stats').innerText = `FPS: ${state.fps.toFixed(0)} | POS: ${p.x.toFixed(0)}, ${p.y.toFixed(0)}`;
-
-  // Нижняя панель
   const barH = 70;
   const barY = H - barH - 20;
   const barW = W - 40;
-
   ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
   ctx.fillRect(20, barY, barW, barH);
   ctx.strokeStyle = '#555';
@@ -314,14 +280,13 @@ function renderHUD() {
   ctx.font = '14px ui-monospace, monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  
+
   ctx.fillText(`Здоровье: ${p.hp}`, 40, barY + 35);
   ctx.fillText(`Броня: 0`, 220, barY + 35);
   ctx.fillText(`M4A1`, 420, barY + 25);
   ctx.fillText(`Патроны: ${p.ammo} / ${p.reserve}`, 420, barY + 45);
   ctx.fillText(`Деньги: $${p.money}`, W - 230, barY + 35);
 
-  // Верхняя панель
   ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
   ctx.fillRect(W/2 - 150, 10, 300, 30);
   ctx.strokeStyle = '#555';
@@ -330,9 +295,15 @@ function renderHUD() {
   ctx.fillText(`T 0 : 0 CT   РАУНД 1   04:38`, W/2, 26);
 }
 
-// ---------- Главный цикл ----------
 let last = performance.now();
 function loop(now) {
+  // Если портретный режим (телефон вертикально), просто ждём
+  if (window.innerHeight > window.innerWidth) {
+    last = now; // Сбрасываем время
+    requestAnimationFrame(loop);
+    return; // Не рисуем игру
+  }
+
   const dt = Math.min((now - last) / 1000, 0.08);
   last = now;
 

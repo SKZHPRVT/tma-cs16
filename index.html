@@ -10,34 +10,9 @@
   html, body { width:100%; height:100%; overflow:hidden; background:#0a0a0a;
     font-family: ui-monospace, 'Courier New', monospace; touch-action:none; user-select:none; color:#fff; }
   
-  /* Канвас */
   #game { display:block; width:100vw; height:100vh; background:#0a0a0a; }
 
-  /* CSS-поворот для портретного режима */
-  @media (orientation: portrait) and (max-width: 768px) {
-    #game {
-      position: fixed;
-      top: 0;
-      left: 100vw; /* Сдвигаем вправо на 100% ширины */
-      width: 100vh; /* Меняем ширину и высоту местами */
-      height: 100vw;
-      transform-origin: top left;
-      transform: rotate(90deg); /* Поворачиваем на 90 градусов */
-    }
-    
-    /* Прячем элементы управления в портретном режиме, так как игра повернута */
-    #joystick, .btn, #menu-btn, #stats {
-      transform: rotate(90deg);
-      transform-origin: center;
-      position: fixed;
-      /* Позиционирование нужно будет подогнать под повернутый экран, 
-         но для базового теста оставим как есть */
-    }
-    #joystick { left: calc(20px + env(safe-area-inset-bottom)); bottom: calc(20px + env(safe-area-inset-left)); }
-    #fire { right: calc(20px + env(safe-area-inset-top)); bottom: calc(20px + env(safe-area-inset-left)); }
-  }
-
-  /* Оверлей для поворота (показываем только если хотим, чтобы пользователь крутил сам) */
+  /* Оверлей для портретного режима */
   #rotate-overlay {
     display: none;
     position: fixed; inset: 0;
@@ -49,11 +24,15 @@
   #rotate-overlay .icon { font-size: 64px; animation: spin 2s infinite; }
   @keyframes spin { 0% { transform: rotate(0); } 100% { transform: rotate(90deg); } }
   
-  /* Если хотим просто блокировать (раскомментировать, если нужен оверлей) */
-  /* @media (orientation: portrait) and (max-width: 768px) { #rotate-overlay { display: flex; } } */
+  #rotate-timer { font-size: 48px; font-weight: bold; color: #e8e8e8; }
+  
+  /* Показываем оверлей, если портретный режим */
+  @media (orientation: portrait) {
+    #rotate-overlay { display: flex; }
+  }
 
-  /* Отладочный HUD */
-  #stats { position:fixed; top:8px; left:8px; color:#666; font-size:12px; pointer-events:none; }
+  /* HUD */
+  #stats { position:fixed; top:8px; left:8px; color:#666; font-size:12px; pointer-events:none; z-index: 5; }
 
   /* Кнопка меню */
   #menu-btn { position:fixed; top:calc(8px + env(safe-area-inset-top)); right:calc(8px + env(safe-area-inset-right));
@@ -91,10 +70,10 @@
 </head>
 <body>
 
-<!-- Оверлей, если решим блокировать -->
-<div id="rotate-overlay" style="display:none;">
+<div id="rotate-overlay">
   <div class="icon">📱</div>
-  <p>Поверните телефон горизонтально для игры</p>
+  <p>Поверните телефон горизонтально</p>
+  <div id="rotate-timer">5</div>
 </div>
 
 <canvas id="game"></canvas>
@@ -124,7 +103,21 @@
     try { tg.lockOrientation?.('landscape'); } catch(e) {}
     try { tg.disableVerticalSwipes?.(); } catch(e) {}
   }
+
+  // Таймер обратного отсчета для оверлея
+  let timerVal = 5;
+  const timerEl = document.getElementById('rotate-timer');
+  const timerInterval = setInterval(() => {
+    if (window.innerHeight > window.innerWidth) {
+      timerVal = Math.max(0, timerVal - 1);
+      if (timerEl) timerEl.innerText = timerVal;
+    } else {
+      // Если повернули телефон — сбрасываем таймер
+      timerVal = 5;
+      if (timerEl) timerEl.innerText = timerVal;
+    }
+  }, 1000);
 </script>
-<script type="module" src="game.js?v=3"></script>
+<script type="module" src="game.js?v=4"></script>
 </body>
 </html>
