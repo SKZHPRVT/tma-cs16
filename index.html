@@ -9,9 +9,35 @@
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
   html, body { width:100%; height:100%; overflow:hidden; background:#0a0a0a;
     font-family: ui-monospace, 'Courier New', monospace; touch-action:none; user-select:none; color:#fff; }
+  
+  /* Канвас */
   #game { display:block; width:100vw; height:100vh; background:#0a0a0a; }
 
-  /* Поворот-оверлей (если телефон вертикально) */
+  /* CSS-поворот для портретного режима */
+  @media (orientation: portrait) and (max-width: 768px) {
+    #game {
+      position: fixed;
+      top: 0;
+      left: 100vw; /* Сдвигаем вправо на 100% ширины */
+      width: 100vh; /* Меняем ширину и высоту местами */
+      height: 100vw;
+      transform-origin: top left;
+      transform: rotate(90deg); /* Поворачиваем на 90 градусов */
+    }
+    
+    /* Прячем элементы управления в портретном режиме, так как игра повернута */
+    #joystick, .btn, #menu-btn, #stats {
+      transform: rotate(90deg);
+      transform-origin: center;
+      position: fixed;
+      /* Позиционирование нужно будет подогнать под повернутый экран, 
+         но для базового теста оставим как есть */
+    }
+    #joystick { left: calc(20px + env(safe-area-inset-bottom)); bottom: calc(20px + env(safe-area-inset-left)); }
+    #fire { right: calc(20px + env(safe-area-inset-top)); bottom: calc(20px + env(safe-area-inset-left)); }
+  }
+
+  /* Оверлей для поворота (показываем только если хотим, чтобы пользователь крутил сам) */
   #rotate-overlay {
     display: none;
     position: fixed; inset: 0;
@@ -22,9 +48,9 @@
   }
   #rotate-overlay .icon { font-size: 64px; animation: spin 2s infinite; }
   @keyframes spin { 0% { transform: rotate(0); } 100% { transform: rotate(90deg); } }
-  @media (orientation: portrait) and (max-width: 768px) {
-    #rotate-overlay { display: flex; }
-  }
+  
+  /* Если хотим просто блокировать (раскомментировать, если нужен оверлей) */
+  /* @media (orientation: portrait) and (max-width: 768px) { #rotate-overlay { display: flex; } } */
 
   /* Отладочный HUD */
   #stats { position:fixed; top:8px; left:8px; color:#666; font-size:12px; pointer-events:none; }
@@ -42,7 +68,7 @@
   #stick { position:absolute; left:40px; top:40px; width:50px; height:50px;
     border-radius:50%; background:#555; border:1px solid #888; transition: transform 0.05s; }
 
-  /* Кнопки действий */
+  /* Кнопки */
   .btn { position:fixed; border-radius:50%; border:1px solid #444; background:rgba(34,34,34,0.85);
     color:#fff; font-size:22px; touch-action:none; display:flex; align-items:center; justify-content:center;
     z-index:10; }
@@ -65,7 +91,8 @@
 </head>
 <body>
 
-<div id="rotate-overlay">
+<!-- Оверлей, если решим блокировать -->
+<div id="rotate-overlay" style="display:none;">
   <div class="icon">📱</div>
   <p>Поверните телефон горизонтально для игры</p>
 </div>
@@ -89,7 +116,6 @@
 </div>
 
 <script>
-  // Telegram init
   if (window.Telegram?.WebApp) {
     const tg = Telegram.WebApp;
     tg.ready();
@@ -99,6 +125,6 @@
     try { tg.disableVerticalSwipes?.(); } catch(e) {}
   }
 </script>
-<script type="module" src="game.js?v=2"></script>
+<script type="module" src="game.js?v=3"></script>
 </body>
 </html>
