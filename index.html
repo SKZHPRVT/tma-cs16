@@ -3,36 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="full-screen" content="yes">
+<meta name="theme-color" content="#0a0a0a">
 <title>CS16 CAD</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
   html, body { width:100%; height:100%; overflow:hidden; background:#0a0a0a;
-    font-family: ui-monospace, 'Courier New', monospace; touch-action:none; user-select:none; color:#fff; }
-  
-  #game { display:block; width:100vw; height:100vh; background:#0a0a0a; }
+    font-family: ui-monospace, 'Courier New', monospace; touch-action:none; user-select:none; color:#fff;
+    position: fixed; inset: 0; }
 
-  /* Оверлей для портретного режима */
-  #rotate-overlay {
-    display: none;
-    position: fixed; inset: 0;
-    background: #0a0a0a; color: #fff;
-    align-items: center; justify-content: center;
-    flex-direction: column; gap: 20px;
-    z-index: 9999; font-size: 18px; text-align: center; padding: 20px;
-  }
-  #rotate-overlay .icon { font-size: 64px; animation: spin 2s infinite; }
-  @keyframes spin { 0% { transform: rotate(0); } 100% { transform: rotate(90deg); } }
-  
-  #rotate-timer { font-size: 48px; font-weight: bold; color: #e8e8e8; }
-  
-  /* Показываем оверлей, если портретный режим */
-  @media (orientation: portrait) {
-    #rotate-overlay { display: flex; }
-  }
-
-  /* HUD */
-  #stats { position:fixed; top:8px; left:8px; color:#666; font-size:12px; pointer-events:none; z-index: 5; }
+  #game { display:block; position: fixed; inset: 0; width: 100%; height: 100%; background:#0a0a0a; }
 
   /* Кнопка меню */
   #menu-btn { position:fixed; top:calc(8px + env(safe-area-inset-top)); right:calc(8px + env(safe-area-inset-right));
@@ -47,7 +28,7 @@
   #stick { position:absolute; left:40px; top:40px; width:50px; height:50px;
     border-radius:50%; background:#555; border:1px solid #888; transition: transform 0.05s; }
 
-  /* Кнопки */
+  /* Кнопки действий */
   .btn { position:fixed; border-radius:50%; border:1px solid #444; background:rgba(34,34,34,0.85);
     color:#fff; font-size:22px; touch-action:none; display:flex; align-items:center; justify-content:center;
     z-index:10; }
@@ -66,14 +47,31 @@
   #menu p { color:#aaa; font-size:14px; }
   #close-menu { position:static; width:100%; border-radius:8px; padding:12px; margin-top:auto;
     background:#333; border:1px solid #555; color:#fff; font-size:16px; }
+
+  /* Отладочный HUD */
+  #stats { position:fixed; top:8px; left:8px; color:#666; font-size:12px; pointer-events:none; z-index: 5; }
+
+  /* Оверлей "Поверните телефон" (показываем только в портретном режиме) */
+  #rotate-overlay {
+    display: none; position: fixed; inset: 0;
+    background: #0a0a0a; color: #fff; z-index: 9999;
+    align-items: center; justify-content: center;
+    flex-direction: column; gap: 20px; text-align: center; padding: 20px;
+  }
+  #rotate-overlay .icon { font-size: 64px; animation: spin 2s infinite; }
+  @keyframes spin { 0% { transform: rotate(0); } 100% { transform: rotate(90deg); } }
+  
+  /* Показываем оверлей, если телефон вертикально */
+  @media (orientation: portrait) and (max-width: 900px) {
+    #rotate-overlay { display: flex; }
+  }
 </style>
 </head>
 <body>
 
 <div id="rotate-overlay">
   <div class="icon">📱</div>
-  <p>Поверните телефон горизонтально</p>
-  <div id="rotate-timer">5</div>
+  <p>Поверните телефон горизонтально для игры</p>
 </div>
 
 <canvas id="game"></canvas>
@@ -95,29 +93,17 @@
 </div>
 
 <script>
-  if (window.Telegram?.WebApp) {
-    const tg = Telegram.WebApp;
+  // === Инициализация Telegram ===
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
     tg.ready();
     tg.expand();
     try { tg.requestFullscreen?.(); } catch(e) {}
-    try { tg.lockOrientation?.('landscape'); } catch(e) {}
+    try { tg.setHeaderColor?.('#0a0a0a'); } catch(e) {}
+    try { tg.setBackgroundColor?.('#0a0a0a'); } catch(e) {}
     try { tg.disableVerticalSwipes?.(); } catch(e) {}
   }
-
-  // Таймер обратного отсчета для оверлея
-  let timerVal = 5;
-  const timerEl = document.getElementById('rotate-timer');
-  const timerInterval = setInterval(() => {
-    if (window.innerHeight > window.innerWidth) {
-      timerVal = Math.max(0, timerVal - 1);
-      if (timerEl) timerEl.innerText = timerVal;
-    } else {
-      // Если повернули телефон — сбрасываем таймер
-      timerVal = 5;
-      if (timerEl) timerEl.innerText = timerVal;
-    }
-  }, 1000);
 </script>
-<script type="module" src="game.js?v=4"></script>
+<script type="module" src="game.js?v=6"></script>
 </body>
 </html>

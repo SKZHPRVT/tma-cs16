@@ -1,9 +1,4 @@
 const tg = window.Telegram?.WebApp;
-if (tg) { 
-  tg.ready(); 
-  tg.expand(); 
-  tg.lockOrientation?.('landscape'); 
-}
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -11,15 +6,25 @@ let W, H, DPR;
 
 function resize() {
   DPR = window.devicePixelRatio || 1;
-  W = window.innerWidth; 
+  W = window.innerWidth;
   H = window.innerHeight;
-  canvas.width = W * DPR; 
+  canvas.width = W * DPR;
   canvas.height = H * DPR;
-  canvas.style.width = W + 'px'; 
+  canvas.style.width = W + 'px';
   canvas.style.height = H + 'px';
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  
+  // Логируем размеры (видно в консоли Telegram)
+  console.log(`[resize] ${W}x${H} (portrait: ${H > W})`);
 }
+
+// Слушаем все возможные события изменения экрана (как в rally-tma)
 window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 100));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => setTimeout(resize, 100));
+}
+
 resize();
 
 const state = {
@@ -34,41 +39,36 @@ const state = {
   scene: null,
   faces: [],
   mapBounds: null,
-  fps: 0, 
-  _lastFps: performance.now(), 
+  fps: 0,
+  _lastFps: performance.now(),
   _frames: 0,
 };
 
 async function loadScene() {
   console.log('Загрузка scene.json...');
-  const res = await fetch('scene.json?v=4');
+  const res = await fetch('scene.json?v=6');
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const s = await res.json();
   state.scene = s;
-
   state.faces = s.faces.map(f => {
     const pts = f.points;
     let cx = 0, cy = 0, cz = 0;
     for (const p of pts) { cx += p[0]; cy += p[1]; cz += p[2]; }
     const n = pts.length;
     cx /= n; cy /= n; cz /= n;
-    
     return {
       id: f.id, pts,
       nx: f.normal[0], ny: f.normal[1], nz: f.normal[2],
       cx, cy, cz
     };
   });
-
   state.mapBounds = s.bounds;
-  
   const b = s.bounds;
   state.player.x = (b[0][0] + b[1][0]) / 2;
   state.player.y = (b[0][1] + b[1][1]) / 2;
   state.player.z = 64;
   state.player.yaw = 0;
 }
-
 loadScene().catch(err => {
   console.error('Ошибка загрузки:', err);
   document.getElementById('stats').innerText = 'Ошибка: ' + err.message;
@@ -194,7 +194,7 @@ function render3D() {
   const eyeX = p.x, eyeY = p.y, eyeZ = p.z;
   const yaw = p.yaw, pitch = p.pitch;
 
-  ctx.fillStyle = '#0a0a0a'; // Чёрный фон
+  ctx.fillStyle = '#0a0a0a';
   ctx.fillRect(0, 0, W, H);
   if (!state.faces.length) return;
 
@@ -203,7 +203,6 @@ function render3D() {
   const cosP = Math.cos(-pitch), sinP = Math.sin(-pitch);
 
   const visible = [];
-
   for (const f of state.faces) {
     const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
     if (f.nx * vx + f.ny * vy + f.nz * vz > 0) continue;
@@ -297,13 +296,6 @@ function renderHUD() {
 
 let last = performance.now();
 function loop(now) {
-  // Если портретный режим (телефон вертикально), просто ждём
-  if (window.innerHeight > window.innerWidth) {
-    last = now; // Сбрасываем время
-    requestAnimationFrame(loop);
-    return; // Не рисуем игру
-  }
-
   const dt = Math.min((now - last) / 1000, 0.08);
   last = now;
 
