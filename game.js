@@ -115,52 +115,41 @@ function getLeaf(p) {
   return -num - 1;
 }
 
-
-function getAllowedFaces(eye) {
+function visibleFaces(eye) {
   const leafIdx = getLeaf(eye);
-  if (leafIdx <= 0 || !state.leafFaces[leafIdx]) return null;
+  const allowed = new Set();
+  
+  if (!state.leafFaces[leafIdx]) return state.faces; // fallback
+  
+  // Если лист 0 (внешний), рисуем всё
+  if (leafIdx === 0) {
+    return state.faces;
+  }
 
   const pvs = state.visibility[leafIdx];
-  if (!pvs) return null;
+  if (!pvs) return state.faces;
 
-  const allowed = new Uint8Array(65536);
+  // Помечаем полигоны текущего листа
   const mark = (l) => {
     const ids = state.leafFaces[l];
-    if (ids) for (let i = 0; i < ids.length; i++) allowed[ids[i]] = 1;
+    if (ids) for (const id of ids) allowed.add(id);
   };
 
   mark(leafIdx);
+
+  // Идем по всем листьям, проверяем PVS
   for (let j = 1; j < state.leafFaces.length; j++) {
     if (j > pvs.length * 8) break;
-    if ((pvs[(j - 1) >> 3] & (1 << ((j - 1) & 7))) !== 0) {
+    const byteIdx = (j - 1) >> 3;
+    const bitIdx = (j - 1) & 7;
+    if ((pvs[byteIdx] & (1 << bitIdx)) !== 0) {
       mark(j);
     }
   }
-  return allowed;
-}
 
-function clipNear(camPts) {
-  const out = [];
-  const n = camPts.length;
-  for (let i = 0; i < n; i++) {
-    const a = camPts[i];
-    const b = camPts[(i + 1) % n];
-    const aIn = a.y >= NEAR;
-    const bIn = b.y >= NEAR;
-    if (aIn && bIn) {
-      out.push(b);
-    } else if (aIn && !bIn) {
-      const t = (NEAR - a.y) / (b.y - a.y);
-      out.push({ x: a.x + (b.x - a.x) * t, y: NEAR, z: a.z + (b.z - a.z) * t });
-    } else if (!aIn && bIn) {
-      const t = (NEAR - a.y) / (b.y - a.y);
-      out.push({ x: a.x + (b.x - a.x) * t, y: NEAR, z: a.z + (b.z - a.z) * t });
-      out.push(b);
-    }
-  }
-  return out;
+  // Возвращаем только разрешенные полигоны
+  return state.faces.filter(f => allowed.has(f.id));
 }
-
 
 // === ФИЗИКА ===
 function getPointContents(x, y, z, headnode) {
@@ -349,22 +338,26 @@ const FOV = 90 * Math.PI / 180;
 const NEAR = 8;
 const FAR = 5000;
 
-
-function getVisibleLeafSet(eye) {
-  const leafIdx = getLeaf(eye);
-  if (leafIdx <= 0 || !state.leafFaces[leafIdx]) return null;
-  const pvs = state.visibility[leafIdx];
-  if (!pvs) return null;
-
-  const visLeaves = new Uint8Array(state.leafFaces.length);
-  visLeaves[leafIdx] = 1;
-  for (let j = 1; j < state.leafFaces.length; j++) {
-    if (j > pvs.length * 8) break;
-    if ((pvs[(j - 1) >> 3] & (1 << ((j - 1) & 7))) !== 0) {
-      visLeaves[j] = 1;
+function clipNear(camPts) {
+  const out = [];
+  const n = camPts.length;
+  for (let i = 0; i < n; i++) {
+    const a = camPts[i];
+    const b = camPts[(i + 1) % n];
+    const aIn = a.y >= NEAR;
+    const bIn = b.y >= NEAR;
+    if (aIn && bIn) {
+      out.push(b);
+    } else if (aIn && !bIn) {
+      const t = (NEAR - a.y) / (b.y - a.y);
+      out.push({ x: a.x + (b.x - a.x) * t, y: NEAR, z: a.z + (b.z - a.z) * t });
+    } else if (!aIn && bIn) {
+      const t = (NEAR - a.y) / (b.y - a.y);
+      out.push({ x: a.x + (b.x - a.x) * t, y: NEAR, z: a.z + (b.z - a.z) * t });
+      out.push(b);
     }
   }
-  return visLeaves;
+  return out;
 }
 
 function render3D() {
@@ -376,30 +369,25 @@ function render3D() {
   ctx.fillRect(0, 0, W, H);
   if (!state.faces.length) return;
 
-  const eye = [eyeX, eyeY, eyeZ];
-  const visLeaves = getVisibleLeafSet(eye);
-
-  if (!state.faceById) {
-    state.faceById = new Map();
-    for (const f of state.faces) state.faceById.set(f.id, f);
-  }
+  const candidates = visibleFaces([eyeX, eyeY, eyeZ]);
 
   const focal = (H / 2) / Math.tan(FOV / 2);
   const cosY = Math.cos(-yaw), sinY = Math.sin(-yaw);
   const cosP = Math.cos(-pitch), sinP = Math.sin(-pitch);
-  const drawn = new Uint8Array(65536);
 
-  function drawFace(f) {
-    if (!f || drawn[f.id]) return;
-    drawn[f.id] = 1;
+  const visible = [];
 
+  for (let idx = 0; idx < candidates.length; idx++) {
+    const f = candidates[idx];
     const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
-    if (f.nx * vx + f.ny * vy + f.nz * vz > 0) return;
+    if (f.nx * vx + f.ny * vy + f.nz * vz > 0) continue;
 
-    const camPts = [];
-    let avgDepth = 0;
+    const n = f.pts.length;
+    const camPts = new Array(n);
     let inFront = false;
-    for (let i = 0; i < f.pts.length; i++) {
+    let sumD = 0;
+
+    for (let i = 0; i < n; i++) {
       const pt = f.pts[i];
       const dx = pt.at(0) - eyeX;
       const dy = pt.at(1) - eyeY;
@@ -409,85 +397,48 @@ function render3D() {
       const y2 = y1 * cosP - dz * sinP;
       const z2 = y1 * sinP + dz * cosP;
       if (y2 > NEAR) inFront = true;
-      camPts.push({ x: x1, y: y2, z: z2 });
-      avgDepth += y2;
+      camPts[i] = { x: x1, y: y2, z: z2 };
+      sumD += y2;
     }
-    if (!inFront) return;
+    if (!inFront) continue;
 
     const clipped = clipNear(camPts);
-    if (clipped.length < 3) return;
+    if (clipped.length < 3) continue;
 
-    avgDepth = Math.max(NEAR, avgDepth / f.pts.length);
-    const fog = Math.max(0, 1 - avgDepth / state.drawDistance);
-    if (fog <= 0.01) return;
+    const avgD = Math.max(NEAR, sumD / n);
+    if (avgD >= state.drawDistance) continue;
 
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    const screenPts = new Array(clipped.length);
+    const projected = new Array(clipped.length);
     for (let i = 0; i < clipped.length; i++) {
       const cp = clipped[i];
-      const sx = W / 2 + (cp.x / cp.y) * focal;
-      const sy = H / 2 - (cp.z / cp.y) * focal;
-      screenPts[i] = { x: sx, y: sy };
-      if (sx < minX) minX = sx;
-      if (sx > maxX) maxX = sx;
-      if (sy < minY) minY = sy;
-      if (sy > maxY) maxY = sy;
+      projected[i] = {
+        x: W / 2 + (cp.x / cp.y) * focal,
+        y: H / 2 - (cp.z / cp.y) * focal
+      };
     }
-    // Frustum culling: если полигон целиком за пределами экрана — не рисуем
-    if (maxX < 0 || minX > W || maxY < 0 || minY > H) return;
+    visible.push({ proj: projected, depth: avgD, nz: f.nz });
+  }
 
+  visible.sort((a, b) => b.depth - a.depth);
+
+  for (let idx = 0; idx < visible.length; idx++) {
+    const v = visible[idx];
+    const pts = v.proj;
     ctx.beginPath();
-    for (let i = 0; i < screenPts.length; i++) {
-      if (i === 0) ctx.moveTo(screenPts[i].x, screenPts[i].y);
-      else ctx.lineTo(screenPts[i].x, screenPts[i].y);
-    }
+    ctx.moveTo(pts.at(0).x, pts.at(0).y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     ctx.closePath();
 
-    const baseCol = f.nz > 0.9 ? 26 : 20;
+    const fog = Math.max(0, 1 - v.depth / state.drawDistance);
+    const baseCol = v.nz > 0.9 ? 26 : 20;
     const c = Math.floor(baseCol * fog);
+
     ctx.fillStyle = "rgb(" + c + "," + c + "," + c + ")";
     ctx.fill();
 
     ctx.strokeStyle = "rgba(232, 232, 232, " + fog + ")";
     ctx.lineWidth = 1.2;
     ctx.stroke();
-  }
-
-  function traverseBSP(nodeIdx) {
-    if (nodeIdx < 0) {
-      const leafIdx = -nodeIdx - 1;
-      if (visLeaves && !visLeaves[leafIdx]) return;
-      const ids = state.leafFaces[leafIdx];
-      if (ids) {
-        for (let i = 0; i < ids.length; i++) {
-          drawFace(state.faceById.get(ids[i]));
-        }
-      }
-      return;
-    }
-    const node = state.nodes[nodeIdx];
-    if (!node) return;
-    const dist = planeDistance(eye, node.at(0));
-    if (dist >= 0) {
-      traverseBSP(node.at(2));
-      traverseBSP(node.at(1));
-    } else {
-      traverseBSP(node.at(1));
-      traverseBSP(node.at(2));
-    }
-  }
-
-  if (state.nodes.length > 0) {
-    traverseBSP(state.root);
-  }
-  for (let i = 0; i < state.faces.length; i++) {
-    const f = state.faces[i];
-    if (drawn[f.id]) continue;
-    if (visLeaves) {
-      const fLeaf = getLeaf([f.cx, f.cy, f.cz]);
-      if (fLeaf > 0 && !visLeaves[fLeaf]) continue;
-    }
-    drawFace(f);
   }
 }
 
