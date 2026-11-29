@@ -93,28 +93,40 @@
   const tg = window.Telegram?.WebApp;
   function applyDarkTheme() {
     if (!tg) return;
-    try { tg.setHeaderColor?.('#0a0a0a'); } catch(e) {}
-    try { tg.setBackgroundColor?.('#0a0a0a'); } catch(e) {}
-    try { tg.setBottomBarColor?.('#0a0a0a'); } catch(e) {}
+    try { tg.setHeaderColor?.("#0a0a0a"); } catch(e) {}
+    try { tg.setBackgroundColor?.("#0a0a0a"); } catch(e) {}
+    try { tg.setBottomBarColor?.("#0a0a0a"); } catch(e) {}
+  }
+  function ensureLandscapeFullscreen() {
+    if (!tg) return;
+    applyDarkTheme();
+    if (window.innerWidth > window.innerHeight) {
+      try {
+        if (!tg.isFullscreen) tg.requestFullscreen?.();
+      } catch(e) {}
+    }
+    setTimeout(applyDarkTheme, 100);
+    setTimeout(applyDarkTheme, 400);
   }
   if (tg) {
     tg.ready();
     tg.expand();
     applyDarkTheme();
     try { tg.disableVerticalSwipes?.(); } catch(e) {}
-        setTimeout(applyDarkTheme, 150);
-    setTimeout(applyDarkTheme, 500);
-    tg.onEvent?.('fullscreenChanged', () => {
+    ensureLandscapeFullscreen();
+    window.addEventListener("orientationchange", () => setTimeout(ensureLandscapeFullscreen, 150));
+    window.addEventListener("resize", ensureLandscapeFullscreen);
+    tg.onEvent?.("fullscreenChanged", () => {
       applyDarkTheme();
-      window.dispatchEvent(new Event('resize'));
+      window.dispatchEvent(new Event("resize"));
     });
-    tg.onEvent?.('safeAreaChanged', () => {
+    tg.onEvent?.("safeAreaChanged", () => {
       applyDarkTheme();
-      window.dispatchEvent(new Event('resize'));
+      window.dispatchEvent(new Event("resize"));
     });
-    tg.onEvent?.('themeChanged', applyDarkTheme);
+    tg.onEvent?.("themeChanged", applyDarkTheme);
   }
 </script>
-<script type="module" src="game.js?v=33"></script>
+<script type="module" src="game.js?v=34"></script>
 </body>
 </html>
