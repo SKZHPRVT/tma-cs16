@@ -133,7 +133,7 @@ async function loadScene() {
   state.player.x = spawn.x;
   state.player.y = spawn.y;
   state.player.z = spawn.z + 36; 
-  state.player.yaw = 0;
+  state.player.yaw = Math.PI;
 }
 loadScene().catch(err => console.error(err));
 
