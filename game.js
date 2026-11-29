@@ -75,6 +75,19 @@ async function loadScene() {
   state.root = s.root || 0;
   state.faceCapacity = s.faces.length;
 
+  // Находим полигоны браш-энтити (коробки, краны), которых нет в leafFaces, и привязываем их к BSP-листьям
+  const inWorld = new Set();
+  for (const lf of state.leafFaces) {
+    if (lf) for (const id of lf) inWorld.add(id);
+  }
+  state.entityFaces = [];
+  for (const f of state.faces) {
+    if (!inWorld.has(f.id)) {
+      const leaf = getLeaf([f.cx, f.cy, f.cz]);
+      if (leaf > 0) state.entityFaces.push({ face: f, leaf });
+    }
+  }
+
   let spawn = { x: 0, y: 0, z: 0 };
   if (s.entities) {
     const ent = s.entities.find(e => e.classname === 'info_player_start') || 
@@ -147,8 +160,27 @@ function visibleFaces(eye) {
     }
   }
 
-  // Возвращаем только разрешенные полигоны
-  return state.faces.filter(f => allowed.has(f.id));
+  // Собираем множество видимых листьев для энтити (коробок и кранов)
+  const visLeaves = new Set([leafIdx]);
+  for (let j = 1; j < state.leafFaces.length; j++) {
+    if (j > pvs.length * 8) break;
+    const byteIdx = (j - 1) >> 3;
+    const bitIdx = (j - 1) & 7;
+    if ((pvs[byteIdx] & (1 << bitIdx)) !== 0) {
+      visLeaves.add(j);
+    }
+  }
+
+  const res = state.faces.filter(f => allowed.has(f.id));
+  if (state.entityFaces) {
+    for (let i = 0; i < state.entityFaces.length; i++) {
+      const ef = state.entityFaces[i];
+      if (visLeaves.has(ef.leaf)) {
+        res.push(ef.face);
+      }
+    }
+  }
+  return res;
 }
 
 // === ФИЗИКА ===
