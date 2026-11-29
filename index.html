@@ -103,8 +103,7 @@
     tg.ready();
     tg.expand();
     paintTgBlack();
-    try { tg.requestFullscreen?.(); } catch(e) {}
-    try { tg.disableVerticalSwipes?.(); } catch(e) {}
+        try { tg.disableVerticalSwipes?.(); } catch(e) {}
     setTimeout(paintTgBlack, 100);
     setTimeout(paintTgBlack, 400);
     ["fullscreenChanged", "safeAreaChanged", "contentSafeAreaChanged", "viewportChanged", "themeChanged"].forEach(ev => {
@@ -116,6 +115,6 @@
     });
   }
 </script>
-<script type="module" src="game.js?v=38"></script>
+<script type="module" src="game.js?v=39"></script>
 </body>
 </html>
