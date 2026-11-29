@@ -572,6 +572,7 @@ function renderHUD() {
   ctx.fillRect(W/2 - 150, 10, 300, 30);
   ctx.strokeStyle = '#555';
   ctx.strokeRect(W/2 - 150, 10, 300, 30);
+  ctx.fillStyle = '#cccccc';
   ctx.textAlign = 'center';
   ctx.fillText(`T 0 : 0 CT   РАУНД 1   04:38`, W/2, 26);
 }
