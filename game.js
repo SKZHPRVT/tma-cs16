@@ -231,14 +231,21 @@ function canStandAt(x, y, z, isDuck) {
   return !isSolid(x, y, z, isDuck);
 }
 
-function findFloor(x, y, startZ) {
+function findFloor(x, y, startZ, isDuck) {
   let z = startZ;
-  for (let i = 0; i < 100; i++) {
-    if (isSolid(x, y, z - 1, false)) return z;
-    z -= 2;
-    if (z < -1000) break;
+  // Если чуть провалились в ступеньку/пол — сначала аккуратно выходим вверх (не выше 18 юнитов)
+  let up = 0;
+  while (isSolid(x, y, z, isDuck) && up < 20) {
+    z += 2;
+    up += 2;
   }
-  return startZ;
+  // Ищем поверхность пола вниз до 2000 юнитов (чтобы при прыжке с высоты не подбрасывало вверх)
+  for (let i = 0; i < 1000; i++) {
+    if (isSolid(x, y, z - 2, isDuck)) return z;
+    z -= 2;
+    if (z < -2000) break;
+  }
+  return z;
 }
 
 // === УПРАВЛЕНИЕ ===
@@ -371,8 +378,8 @@ function updatePlayer(dt) {
   }
 
   const feetZ = p.z - (p.crouched ? 18 : 36);
-  const groundZ = findFloor(p.x, p.y, p.z);
-  const targetZ = groundZ + (p.crouched ? 18 : 36);
+  const groundZ = findFloor(p.x, p.y, p.z, p.crouched);
+  const targetZ = groundZ;
   
   if (p.z > targetZ + 2) {
     p.vz -= 800 * dt;
