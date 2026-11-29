@@ -128,61 +128,64 @@ function getLeaf(p) {
   return -num - 1;
 }
 
-function hasLineOfSight(eye, f) {
-  const tx = f.cx + f.nx * 4;
-  const ty = f.cy + f.ny * 4;
-  const tz = f.cz + f.nz * 4;
-  const steps = 8;
+function traceClear(x0, y0, z0, x1, y1, z1) {
+  const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+  const dist = Math.hypot(dx, dy, dz);
+  const steps = Math.max(4, Math.ceil(dist / 16));
   for (let s = 1; s < steps; s++) {
     const t = s / steps;
-    const x = eye.at(0) + (tx - eye.at(0)) * t;
-    const y = eye.at(1) + (ty - eye.at(1)) * t;
-    const z = eye.at(2) + (tz - eye.at(2)) * t;
-    if (getPointContents(x, y, z, state.root) === -2) return false;
+    if (getPointContents(x0 + dx * t, y0 + dy * t, z0 + dz * t, state.root) === -2) {
+      return false;
+    }
   }
   return true;
 }
 
+function hasLineOfSight(eye, f) {
+  const ox = f.nx * 4, oy = f.ny * 4, oz = f.nz * 4;
+  if (traceClear(eye.at(0), eye.at(1), eye.at(2), f.cx + ox, f.cy + oy, f.cz + oz)) return true;
+  for (let i = 0; i < f.pts.length; i++) {
+    const pt = f.pts[i];
+    if (traceClear(eye.at(0), eye.at(1), eye.at(2), pt.at(0) + ox, pt.at(1) + oy, pt.at(2) + oz)) return true;
+  }
+  return false;
+}
+
+let _cachedLeaf = -999;
+let _cachedFaces = null;
+
 function visibleFaces(eye) {
   const leafIdx = getLeaf(eye);
+  if (leafIdx === _cachedLeaf && _cachedFaces) {
+    return _cachedFaces;
+  }
+
   const allowed = new Set();
-  
-  if (!state.leafFaces[leafIdx]) return state.faces; // fallback
-  
-  // Если лист 0 (внешний), рисуем всё
-  if (leafIdx === 0) {
+  if (!state.leafFaces[leafIdx] || leafIdx === 0) {
+    _cachedLeaf = leafIdx;
+    _cachedFaces = state.faces;
     return state.faces;
   }
 
   const pvs = state.visibility[leafIdx];
-  if (!pvs) return state.faces;
+  if (!pvs) {
+    _cachedLeaf = leafIdx;
+    _cachedFaces = state.faces;
+    return state.faces;
+  }
 
-  // Помечаем полигоны текущего листа
   const mark = (l) => {
     const ids = state.leafFaces[l];
     if (ids) for (const id of ids) allowed.add(id);
   };
 
   mark(leafIdx);
-
-  // Идем по всем листьям, проверяем PVS
   for (let j = 1; j < state.leafFaces.length; j++) {
     if (j > pvs.length * 8) break;
     const byteIdx = (j - 1) >> 3;
     const bitIdx = (j - 1) & 7;
     if ((pvs[byteIdx] & (1 << bitIdx)) !== 0) {
       mark(j);
-    }
-  }
-
-  // Собираем множество видимых листьев для энтити (коробок и кранов)
-  const visLeaves = new Set([leafIdx]);
-  for (let j = 1; j < state.leafFaces.length; j++) {
-    if (j > pvs.length * 8) break;
-    const byteIdx = (j - 1) >> 3;
-    const bitIdx = (j - 1) & 7;
-    if ((pvs[byteIdx] & (1 << bitIdx)) !== 0) {
-      visLeaves.add(j);
     }
   }
 
@@ -194,12 +197,15 @@ function visibleFaces(eye) {
       continue;
     }
     const dx = f.cx - eye.at(0), dy = f.cy - eye.at(1), dz = f.cz - eye.at(2);
-    if (dx * dx + dy * dy + dz * dz <= 900 * 900) {
+    if (dx * dx + dy * dy + dz * dz <= 1000 * 1000) {
       if (hasLineOfSight(eye, f)) {
         res.push(f);
       }
     }
   }
+
+  _cachedLeaf = leafIdx;
+  _cachedFaces = res;
   return res;
 }
 
