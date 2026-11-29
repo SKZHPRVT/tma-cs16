@@ -80,9 +80,9 @@ async function loadScene() {
   const leafSets = state.leafFaces.map(arr => new Set(arr || []));
   const offsets = [
     {x:0,y:0,z:0},
-    {x:24,y:0,z:0}, {x:-24,y:0,z:0},
-    {x:0,y:24,z:0}, {x:0,y:-24,z:0},
-    {x:0,y:0,z:24}, {x:0,y:0,z:-24}
+    {x:8,y:0,z:0}, {x:-8,y:0,z:0},
+    {x:0,y:8,z:0}, {x:0,y:-8,z:0},
+    {x:0,y:0,z:8}, {x:0,y:0,z:-8}
   ];
   for (let i = 0; i < state.faces.length; i++) {
     const f = state.faces[i];
@@ -429,6 +429,9 @@ function render3D() {
 
   for (let idx = 0; idx < candidates.length; idx++) {
     const f = candidates[idx];
+    // Не рисуем дно ящиков/коробок, когда камера находится выше их уровня
+    if (f.nz < -0.9 && eyeZ >= f.cz - 2) continue;
+
     const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
     if (f.nx * vx + f.ny * vy + f.nz * vz > 0) continue;
 
@@ -436,6 +439,7 @@ function render3D() {
     const camPts = new Array(n);
     let inFront = false;
     let sumD = 0;
+    let minD = Infinity;
 
     for (let i = 0; i < n; i++) {
       const pt = f.pts[i];
@@ -447,6 +451,7 @@ function render3D() {
       const y2 = y1 * cosP - dz * sinP;
       const z2 = y1 * sinP + dz * cosP;
       if (y2 > NEAR) inFront = true;
+      if (y2 < minD) minD = y2;
       camPts[i] = { x: x1, y: y2, z: z2 };
       sumD += y2;
     }
@@ -458,18 +463,27 @@ function render3D() {
     const avgD = Math.max(NEAR, sumD / n);
     if (avgD >= state.drawDistance) continue;
 
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     const projected = new Array(clipped.length);
     for (let i = 0; i < clipped.length; i++) {
       const cp = clipped[i];
-      projected[i] = {
-        x: W / 2 + (cp.x / cp.y) * focal,
-        y: H / 2 - (cp.z / cp.y) * focal
-      };
+      const sx = W / 2 + (cp.x / cp.y) * focal;
+      const sy = H / 2 - (cp.z / cp.y) * focal;
+      projected[i] = { x: sx, y: sy };
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
     }
-    visible.push({ proj: projected, depth: avgD, nz: f.nz });
+    // Frustum culling: отбрасываем всё, что целиком за экраном (резкий прирост FPS)
+    if (maxX < 0 || minX > W || maxY < 0 || minY > H) continue;
+
+    // Приоритет для вертикальных/мелких граней над полом, чтобы пол не перекрывал низ коробок
+    const sortDepth = f.nz > 0.9 ? avgD + 12 : (avgD * 0.7 + Math.max(NEAR, minD) * 0.3);
+    visible.push({ proj: projected, depth: avgD, sortDepth, nz: f.nz });
   }
 
-  visible.sort((a, b) => b.depth - a.depth);
+  visible.sort((a, b) => b.sortDepth - a.sortDepth);
 
   for (let idx = 0; idx < visible.length; idx++) {
     const v = visible[idx];
