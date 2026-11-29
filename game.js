@@ -38,13 +38,15 @@ const state = {
   mapBounds: null,
   clipnodes: null, planes: null, 
   playerClipRoots: [], duckClipRoots: [],
+  // BSP данные
+  nodes: [], leaves: [], leafFaces: [],
   spawnPos: { x: 0, y: 0, z: 0 },
   fps: 0, _lastFps: performance.now(), _frames: 0,
-  drawDistance: 1200 // Радиус отрисовки (в юнитах)
+  drawDistance: 1500
 };
 
 async function loadScene() {
-  const res = await fetch('scene.json?v=15');
+  const res = await fetch('scene.json?v=16');
   const s = await res.json();
   state.scene = s;
 
@@ -61,6 +63,9 @@ async function loadScene() {
   state.planes = s.planes || [];
   state.playerClipRoots = s.playerClipRoots || [];
   state.duckClipRoots = s.duckClipRoots || [];
+  state.nodes = s.nodes || [];
+  state.leaves = s.leaves || [];
+  state.leafFaces = s.leafFaces || [];
   state.mapBounds = s.bounds;
 
   let spawn = { x: 0, y: 0, z: 0 };
@@ -82,6 +87,40 @@ async function loadScene() {
   state.player.yaw = 0;
 }
 loadScene().catch(err => console.error(err));
+
+// === BSP ФУНКЦИИ ===
+
+// Найти лист, в котором находится точка (спуск по nodes)
+function findLeaf(x, y, z) {
+  if (!state.nodes || state.nodes.length === 0) return null;
+  let nodeIdx = 0; // root
+  let depth = 0;
+  
+  while (depth < 100) {
+    const node = state.nodes[nodeIdx];
+    if (!node) break;
+    
+    // node = [planeIdx, child0, child1]
+    const planeIdx = node[0];
+    const plane = state.planes[planeIdx];
+    if (!plane) break;
+    
+    // Определяем сторону плоскости
+    const dist = x * plane[0] + y * plane[1] + z * plane[2] - plane[3];
+    
+    // Если dist >= 0, идем в child0, иначе в child1
+    const child = dist >= 0 ? node[1] : node[2];
+    
+    if (child < 0) {
+      // Это лист! Индекс листа = -child - 1
+      const leafIdx = -child - 1;
+      return leafIdx;
+    }
+    nodeIdx = child;
+    depth++;
+  }
+  return null;
+}
 
 // === ФИЗИКА ===
 function getPointContents(x, y, z, headnode) {
@@ -116,17 +155,14 @@ function canStandAt(x, y, z, isDuck) {
   return true;
 }
 
-// Поиск высоты пола (спуск по Z)
 function findFloor(x, y, startZ) {
   let z = startZ;
   for (let i = 0; i < 100; i++) {
-    if (isSolid(x, y, z - 1, false)) {
-      return z; // Нашли пол
-    }
+    if (isSolid(x, y, z - 1, false)) return z;
     z -= 2;
     if (z < -1000) break;
   }
-  return startZ; // Если не нашли, оставляем как есть
+  return startZ;
 }
 
 // === УПРАВЛЕНИЕ ===
@@ -213,7 +249,6 @@ const menu = document.getElementById('menu');
 document.getElementById('menu-btn').onclick = () => menu.classList.toggle('open');
 document.getElementById('close-menu').onclick = () => menu.classList.remove('open');
 
-// === ОБНОВЛЕНИЕ ИГРОКА ===
 function updatePlayer(dt) {
   const p = state.player;
   dt = Math.min(dt, 0.08);
@@ -259,16 +294,12 @@ function updatePlayer(dt) {
     tryMove(p.x, nextY);
   }
 
-  // Плавная физика (интерполяция Z)
   const feetZ = p.z - (p.crouched ? 18 : 36);
   const groundZ = findFloor(p.x, p.y, p.z);
-  
-  // Если пол под ногами, плавно притягиваемся к нему
   const targetZ = groundZ + (p.crouched ? 18 : 36);
   
-  // Если падаем (разница больше 2 юнитов)
   if (p.z > targetZ + 2) {
-    p.vz -= 800 * dt; // Гравитация
+    p.vz -= 800 * dt;
     p.z += p.vz * dt;
     p.onGround = false;
     if (p.z < targetZ) {
@@ -277,8 +308,7 @@ function updatePlayer(dt) {
       p.onGround = true;
     }
   } else {
-    // Мы на земле. Плавно (с интерполяцией) подстраиваем высоту
-    p.z = p.z + (targetZ - p.z) * 0.3; // Сглаживание
+    p.z = p.z + (targetZ - p.z) * 0.3;
     p.vz = 0;
     p.onGround = true;
   }
@@ -288,7 +318,7 @@ const FOV = 90 * Math.PI / 180;
 const NEAR = 8;
 const FAR = 5000;
 
-// === РЕНДЕР С ОПТИМИЗАЦИЕЙ ===
+// === РЕНДЕР С BSP ===
 function render3D() {
   const p = state.player;
   const eyeX = p.x, eyeY = p.y, eyeZ = p.z;
@@ -298,29 +328,49 @@ function render3D() {
   ctx.fillRect(0, 0, W, H);
   if (!state.faces.length) return;
 
+  // 1. Находим лист игрока
+  const playerLeaf = findLeaf(eyeX, eyeY, eyeZ);
+  
+  // 2. Собираем список видимых полигонов
+  // Если BSP не загружен, рисуем всё (fallback)
+  let candidateFaces = [];
+  
+  if (playerLeaf !== null && state.leafFaces && state.leafFaces[playerLeaf]) {
+    // Берем полигоны только из листа игрока
+    const faceIds = state.leafFaces[playerLeaf];
+    for (const id of faceIds) {
+      const f = state.faces.find(face => face.id === id);
+      if (f) candidateFaces.push(f);
+    }
+  } else {
+    candidateFaces = state.faces;
+  }
+
+  // Если полигонов из листа слишком мало (мы в пустоте), берем все в радиусе
+  if (candidateFaces.length < 50) {
+    const maxDistSq = state.drawDistance * state.drawDistance;
+    candidateFaces = state.faces.filter(f => {
+      const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
+      return vx*vx + vy*vy + vz*vz < maxDistSq;
+    });
+  }
+
   const focal = (H / 2) / Math.tan(FOV / 2);
   const cosY = Math.cos(-yaw), sinY = Math.sin(-yaw);
   const cosP = Math.cos(-pitch), sinP = Math.sin(-pitch);
 
   const visible = [];
   const maxDistSq = state.drawDistance * state.drawDistance;
-
-  // Отсечение по фрустуму (половина FOV + запас)
   const halfFov = FOV / 2 + 0.2; 
   const cosHalfFov = Math.cos(halfFov);
 
-  for (const f of state.faces) {
+  for (const f of candidateFaces) {
     const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
     
-    // 1. Отсекаем далекие (Draw Distance)
     const distSq = vx*vx + vy*vy + vz*vz;
     if (distSq > maxDistSq) continue;
-
-    // 2. Backface culling
     if (f.nx * vx + f.ny * vy + f.nz * vz > 0) continue;
 
-    // 3. Frustum Culling (проверка угла)
-    // Проверяем, находится ли центр полигона в поле зрения
     const dot = (vx * cosY + vy * sinY) / Math.sqrt(distSq || 1);
     if (dot < cosHalfFov) continue;
 
@@ -351,7 +401,6 @@ function render3D() {
     visible.push({ proj: projected, depth: maxD, nz: f.nz });
   }
 
-  // Сортируем по глубине (дальние первыми)
   visible.sort((a, b) => b.depth - a.depth);
 
   for (const v of visible) {
@@ -361,24 +410,19 @@ function render3D() {
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     ctx.closePath();
     
-    // Заливка: пол светлее, стены темнее. 
-    // Для эффекта "тумана" (чтобы не видеть дальние текстуры) можно затемнять по глубине:
     const fog = Math.max(0, 1 - v.depth / state.drawDistance);
-    const baseCol = v.nz > 0.9 ? 26 : 20; // 1a1a1a или 141414
-    const r = Math.floor(baseCol * fog);
-    const g = Math.floor(baseCol * fog);
-    const b = Math.floor(baseCol * fog);
+    const baseCol = v.nz > 0.9 ? 26 : 20;
+    const c = Math.floor(baseCol * fog);
     
-    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillStyle = `rgb(${c},${c},${c})`;
     ctx.fill();
     
-    ctx.strokeStyle = `rgba(232, 232, 232, ${fog})`; // Белый контур тоже тускнеет
+    ctx.strokeStyle = `rgba(232, 232, 232, ${fog})`;
     ctx.lineWidth = 1.2;
     ctx.stroke();
   }
 }
 
-// === HUD ===
 function renderHUD() {
   const p = state.player;
   ctx.strokeStyle = '#00ff00';
