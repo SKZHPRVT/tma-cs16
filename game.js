@@ -36,17 +36,16 @@ const state = {
   scene: null, 
   faces: [], 
   mapBounds: null,
-  clipnodes: null, planes: null, 
+  clipnodes: null, planes: null, nodes: null, leaves: null, leafFaces: null, visibility: null,
   playerClipRoots: [], duckClipRoots: [],
-  // BSP данные
-  nodes: [], leaves: [], leafFaces: [],
+  faceCapacity: 0, root: 0,
   spawnPos: { x: 0, y: 0, z: 0 },
   fps: 0, _lastFps: performance.now(), _frames: 0,
-  drawDistance: 1500
+  drawDistance: 2000
 };
 
 async function loadScene() {
-  const res = await fetch('scene.json?v=16');
+  const res = await fetch('scene.json?v=17');
   const s = await res.json();
   state.scene = s;
 
@@ -61,12 +60,20 @@ async function loadScene() {
 
   state.clipnodes = s.clipnodes || [];
   state.planes = s.planes || [];
-  state.playerClipRoots = s.playerClipRoots || [];
-  state.duckClipRoots = s.duckClipRoots || [];
   state.nodes = s.nodes || [];
   state.leaves = s.leaves || [];
   state.leafFaces = s.leafFaces || [];
+  state.visibility = (s.visibility || []).map(b64 => {
+    const raw = atob(b64);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return bytes;
+  });
+  state.playerClipRoots = s.playerClipRoots || [];
+  state.duckClipRoots = s.duckClipRoots || [];
   state.mapBounds = s.bounds;
+  state.root = s.root || 0;
+  state.faceCapacity = s.faces.length;
 
   let spawn = { x: 0, y: 0, z: 0 };
   if (s.entities) {
@@ -90,36 +97,58 @@ loadScene().catch(err => console.error(err));
 
 // === BSP ФУНКЦИИ ===
 
-// Найти лист, в котором находится точка (спуск по nodes)
-function findLeaf(x, y, z) {
-  if (!state.nodes || state.nodes.length === 0) return null;
-  let nodeIdx = 0; // root
+function planeDistance(p, planeIdx) {
+  const plane = state.planes[planeIdx];
+  if (!plane) return 0;
+  return p[0] * plane[0] + p[1] * plane[1] + p[2] * plane[2] - plane[3];
+}
+
+function getLeaf(p) {
+  let num = state.root;
   let depth = 0;
-  
-  while (depth < 100) {
-    const node = state.nodes[nodeIdx];
+  while (num >= 0 && depth < 1000) {
+    const node = state.nodes[num];
     if (!node) break;
-    
-    // node = [planeIdx, child0, child1]
-    const planeIdx = node[0];
-    const plane = state.planes[planeIdx];
-    if (!plane) break;
-    
-    // Определяем сторону плоскости
-    const dist = x * plane[0] + y * plane[1] + z * plane[2] - plane[3];
-    
-    // Если dist >= 0, идем в child0, иначе в child1
-    const child = dist >= 0 ? node[1] : node[2];
-    
-    if (child < 0) {
-      // Это лист! Индекс листа = -child - 1
-      const leafIdx = -child - 1;
-      return leafIdx;
-    }
-    nodeIdx = child;
+    num = node[planeDistance(p, node[0]) >= 0 ? 1 : 2];
     depth++;
   }
-  return null;
+  return -num - 1;
+}
+
+function visibleFaces(eye) {
+  const leafIdx = getLeaf(eye);
+  const allowed = new Set();
+  
+  if (!state.leafFaces[leafIdx]) return state.faces; // fallback
+  
+  // Если лист 0 (внешний), рисуем всё
+  if (leafIdx === 0) {
+    return state.faces;
+  }
+
+  const pvs = state.visibility[leafIdx];
+  if (!pvs) return state.faces;
+
+  // Помечаем полигоны текущего листа
+  const mark = (l) => {
+    const ids = state.leafFaces[l];
+    if (ids) for (const id of ids) allowed.add(id);
+  };
+
+  mark(leafIdx);
+
+  // Идем по всем листьям, проверяем PVS
+  for (let j = 1; j < state.leafFaces.length; j++) {
+    if (j > pvs.length * 8) break;
+    const byteIdx = (j - 1) >> 3;
+    const bitIdx = (j - 1) & 7;
+    if ((pvs[byteIdx] & (1 << bitIdx)) !== 0) {
+      mark(j);
+    }
+  }
+
+  // Возвращаем только разрешенные полигоны
+  return state.faces.filter(f => allowed.has(f.id));
 }
 
 // === ФИЗИКА ===
@@ -318,7 +347,6 @@ const FOV = 90 * Math.PI / 180;
 const NEAR = 8;
 const FAR = 5000;
 
-// === РЕНДЕР С BSP ===
 function render3D() {
   const p = state.player;
   const eyeX = p.x, eyeY = p.y, eyeZ = p.z;
@@ -328,51 +356,18 @@ function render3D() {
   ctx.fillRect(0, 0, W, H);
   if (!state.faces.length) return;
 
-  // 1. Находим лист игрока
-  const playerLeaf = findLeaf(eyeX, eyeY, eyeZ);
-  
-  // 2. Собираем список видимых полигонов
-  // Если BSP не загружен, рисуем всё (fallback)
-  let candidateFaces = [];
-  
-  if (playerLeaf !== null && state.leafFaces && state.leafFaces[playerLeaf]) {
-    // Берем полигоны только из листа игрока
-    const faceIds = state.leafFaces[playerLeaf];
-    for (const id of faceIds) {
-      const f = state.faces.find(face => face.id === id);
-      if (f) candidateFaces.push(f);
-    }
-  } else {
-    candidateFaces = state.faces;
-  }
-
-  // Если полигонов из листа слишком мало (мы в пустоте), берем все в радиусе
-  if (candidateFaces.length < 50) {
-    const maxDistSq = state.drawDistance * state.drawDistance;
-    candidateFaces = state.faces.filter(f => {
-      const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
-      return vx*vx + vy*vy + vz*vz < maxDistSq;
-    });
-  }
+  // 1. Получаем видимые полигоны через PVS
+  const candidates = visibleFaces([eyeX, eyeY, eyeZ]);
 
   const focal = (H / 2) / Math.tan(FOV / 2);
   const cosY = Math.cos(-yaw), sinY = Math.sin(-yaw);
   const cosP = Math.cos(-pitch), sinP = Math.sin(-pitch);
 
   const visible = [];
-  const maxDistSq = state.drawDistance * state.drawDistance;
-  const halfFov = FOV / 2 + 0.2; 
-  const cosHalfFov = Math.cos(halfFov);
 
-  for (const f of candidateFaces) {
+  for (const f of candidates) {
     const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
-    
-    const distSq = vx*vx + vy*vy + vz*vz;
-    if (distSq > maxDistSq) continue;
     if (f.nx * vx + f.ny * vy + f.nz * vz > 0) continue;
-
-    const dot = (vx * cosY + vy * sinY) / Math.sqrt(distSq || 1);
-    if (dot < cosHalfFov) continue;
 
     const n = f.pts.length;
     const projected = new Array(n);
