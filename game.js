@@ -29,7 +29,7 @@ const state = {
     vz: 0,
     yaw: 0, pitch: 0, 
     speed: 250, crouched: false, hp: 100, ammo: 30, reserve: 90, money: 800,
-    onGround: false, wasJump: false
+    onGround: false
   },
   input: { forward: 0, strafe: 0, fire: false, duck: false, walk: false },
   look: { dx: 0, dy: 0 },
@@ -40,10 +40,11 @@ const state = {
   playerClipRoots: [], duckClipRoots: [],
   spawnPos: { x: 0, y: 0, z: 0 },
   fps: 0, _lastFps: performance.now(), _frames: 0,
+  drawDistance: 1200 // Радиус отрисовки (в юнитах)
 };
 
 async function loadScene() {
-  const res = await fetch('scene.json?v=14');
+  const res = await fetch('scene.json?v=15');
   const s = await res.json();
   state.scene = s;
 
@@ -82,8 +83,7 @@ async function loadScene() {
 }
 loadScene().catch(err => console.error(err));
 
-// === ФИЗИКА ИЗ SCENE.CS ===
-
+// === ФИЗИКА ===
 function getPointContents(x, y, z, headnode) {
   if (headnode < 0) return headnode; 
   const node = state.clipnodes[headnode];
@@ -103,11 +103,9 @@ function isSolid(x, y, z, isDuck) {
   return false;
 }
 
-// Проверка, можно ли стоять в точке (box check)
 function canStandAt(x, y, z, isDuck) {
   const r = 16;
   const h = isDuck ? 18 : 36;
-  // Проверяем 8 углов коробки игрока
   const pts = [
     [x-r, y-r, z-h], [x+r, y-r, z-h], [x-r, y+r, z-h], [x+r, y+r, z-h],
     [x-r, y-r, z], [x+r, y-r, z], [x-r, y+r, z], [x+r, y+r, z]
@@ -118,18 +116,17 @@ function canStandAt(x, y, z, isDuck) {
   return true;
 }
 
-// Поиск высоты пола (как в Scene.GroundNear)
+// Поиск высоты пола (спуск по Z)
 function findFloor(x, y, startZ) {
   let z = startZ;
-  // Спускаемся вниз, пока не найдем пол
   for (let i = 0; i < 100; i++) {
     if (isSolid(x, y, z - 1, false)) {
-      return z;
+      return z; // Нашли пол
     }
     z -= 2;
     if (z < -1000) break;
   }
-  return startZ;
+  return startZ; // Если не нашли, оставляем как есть
 }
 
 // === УПРАВЛЕНИЕ ===
@@ -216,16 +213,15 @@ const menu = document.getElementById('menu');
 document.getElementById('menu-btn').onclick = () => menu.classList.toggle('open');
 document.getElementById('close-menu').onclick = () => menu.classList.remove('open');
 
-// === ОБНОВЛЕНИЕ ИГРОКА (ПОРТ Player.Move) ===
+// === ОБНОВЛЕНИЕ ИГРОКА ===
 function updatePlayer(dt) {
   const p = state.player;
-  dt = Math.min(dt, 0.08); // clamp
+  dt = Math.min(dt, 0.08);
   
   p.yaw = (p.yaw + state.look.dx) % (Math.PI * 2);
   p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch - state.look.dy));
   state.look.dx = 0; state.look.dy = 0;
 
-  // 1. Присед
   if (state.input.duck !== p.crouched) {
     if (canStandAt(p.x, p.y, p.z, state.input.duck)) {
       p.crouched = state.input.duck;
@@ -239,16 +235,13 @@ function updatePlayer(dt) {
   if (len > 0) { mx /= len; my /= len; }
 
   const speed = p.crouched ? 110 : (state.input.walk ? 130 : 250);
-  const stepSize = 18; // Высота ступеньки
+  const stepSize = 18;
 
-  // 2. Горизонтальное движение (с проверкой на Step Up)
   function tryMove(nx, ny) {
-    // Если на текущей высоте свободно, идём
     if (canStandAt(nx, ny, p.z, p.crouched)) {
       p.x = nx; p.y = ny;
       return true;
     }
-    // Пробуем подняться (ступеньки)
     for (let step = 2; step <= stepSize; step += 2) {
       if (canStandAt(nx, ny, p.z + step, p.crouched)) {
         p.x = nx; p.y = ny; p.z += step;
@@ -262,33 +255,30 @@ function updatePlayer(dt) {
   const nextY = p.y + my * speed * dt;
   
   if (!tryMove(nextX, nextY)) {
-    // Если не удалось сдвинуться по диагонали, пробуем по осям отдельно (slide)
     tryMove(nextX, p.y);
     tryMove(p.x, nextY);
   }
 
-  // 3. Вертикальная физика (Гравитация и пол)
+  // Плавная физика (интерполяция Z)
   const feetZ = p.z - (p.crouched ? 18 : 36);
-  
-  // Проверяем, есть ли пол под ногами
   const groundZ = findFloor(p.x, p.y, p.z);
   
-  if (feetZ > groundZ + 2) {
-    // Мы в воздухе — падаем
-    p.vz -= 800 * dt;
+  // Если пол под ногами, плавно притягиваемся к нему
+  const targetZ = groundZ + (p.crouched ? 18 : 36);
+  
+  // Если падаем (разница больше 2 юнитов)
+  if (p.z > targetZ + 2) {
+    p.vz -= 800 * dt; // Гравитация
     p.z += p.vz * dt;
-    
-    // Если упали ниже пола, ставим на пол
-    if (p.z - (p.crouched ? 18 : 36) < groundZ) {
-      p.z = groundZ + (p.crouched ? 18 : 36);
+    p.onGround = false;
+    if (p.z < targetZ) {
+      p.z = targetZ;
       p.vz = 0;
       p.onGround = true;
-    } else {
-      p.onGround = false;
     }
   } else {
-    // Мы на полу
-    p.z = groundZ + (p.crouched ? 18 : 36);
+    // Мы на земле. Плавно (с интерполяцией) подстраиваем высоту
+    p.z = p.z + (targetZ - p.z) * 0.3; // Сглаживание
     p.vz = 0;
     p.onGround = true;
   }
@@ -298,6 +288,7 @@ const FOV = 90 * Math.PI / 180;
 const NEAR = 8;
 const FAR = 5000;
 
+// === РЕНДЕР С ОПТИМИЗАЦИЕЙ ===
 function render3D() {
   const p = state.player;
   const eyeX = p.x, eyeY = p.y, eyeZ = p.z;
@@ -312,10 +303,26 @@ function render3D() {
   const cosP = Math.cos(-pitch), sinP = Math.sin(-pitch);
 
   const visible = [];
+  const maxDistSq = state.drawDistance * state.drawDistance;
+
+  // Отсечение по фрустуму (половина FOV + запас)
+  const halfFov = FOV / 2 + 0.2; 
+  const cosHalfFov = Math.cos(halfFov);
+
   for (const f of state.faces) {
     const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
+    
+    // 1. Отсекаем далекие (Draw Distance)
+    const distSq = vx*vx + vy*vy + vz*vz;
+    if (distSq > maxDistSq) continue;
+
+    // 2. Backface culling
     if (f.nx * vx + f.ny * vy + f.nz * vz > 0) continue;
-    if (vx*vx + vy*vy + vz*vz > FAR*FAR) continue;
+
+    // 3. Frustum Culling (проверка угла)
+    // Проверяем, находится ли центр полигона в поле зрения
+    const dot = (vx * cosY + vy * sinY) / Math.sqrt(distSq || 1);
+    if (dot < cosHalfFov) continue;
 
     const n = f.pts.length;
     const projected = new Array(n);
@@ -344,6 +351,7 @@ function render3D() {
     visible.push({ proj: projected, depth: maxD, nz: f.nz });
   }
 
+  // Сортируем по глубине (дальние первыми)
   visible.sort((a, b) => b.depth - a.depth);
 
   for (const v of visible) {
@@ -353,15 +361,24 @@ function render3D() {
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     ctx.closePath();
     
-    ctx.fillStyle = v.nz > 0.9 ? '#1a1a1a' : '#141414';
+    // Заливка: пол светлее, стены темнее. 
+    // Для эффекта "тумана" (чтобы не видеть дальние текстуры) можно затемнять по глубине:
+    const fog = Math.max(0, 1 - v.depth / state.drawDistance);
+    const baseCol = v.nz > 0.9 ? 26 : 20; // 1a1a1a или 141414
+    const r = Math.floor(baseCol * fog);
+    const g = Math.floor(baseCol * fog);
+    const b = Math.floor(baseCol * fog);
+    
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fill();
     
-    ctx.strokeStyle = '#e8e8e8';
+    ctx.strokeStyle = `rgba(232, 232, 232, ${fog})`; // Белый контур тоже тускнеет
     ctx.lineWidth = 1.2;
     ctx.stroke();
   }
 }
 
+// === HUD ===
 function renderHUD() {
   const p = state.player;
   ctx.strokeStyle = '#00ff00';
