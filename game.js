@@ -349,6 +349,24 @@ const FOV = 90 * Math.PI / 180;
 const NEAR = 8;
 const FAR = 5000;
 
+
+function getVisibleLeafSet(eye) {
+  const leafIdx = getLeaf(eye);
+  if (leafIdx <= 0 || !state.leafFaces[leafIdx]) return null;
+  const pvs = state.visibility[leafIdx];
+  if (!pvs) return null;
+
+  const visLeaves = new Uint8Array(state.leafFaces.length);
+  visLeaves[leafIdx] = 1;
+  for (let j = 1; j < state.leafFaces.length; j++) {
+    if (j > pvs.length * 8) break;
+    if ((pvs[(j - 1) >> 3] & (1 << ((j - 1) & 7))) !== 0) {
+      visLeaves[j] = 1;
+    }
+  }
+  return visLeaves;
+}
+
 function render3D() {
   const p = state.player;
   const eyeX = p.x, eyeY = p.y, eyeZ = p.z;
@@ -359,6 +377,7 @@ function render3D() {
   if (!state.faces.length) return;
 
   const eye = [eyeX, eyeY, eyeZ];
+  const visLeaves = getVisibleLeafSet(eye);
 
   if (!state.faceById) {
     state.faceById = new Map();
@@ -437,6 +456,7 @@ function render3D() {
   function traverseBSP(nodeIdx) {
     if (nodeIdx < 0) {
       const leafIdx = -nodeIdx - 1;
+      if (visLeaves && !visLeaves[leafIdx]) return;
       const ids = state.leafFaces[leafIdx];
       if (ids) {
         for (let i = 0; i < ids.length; i++) {
@@ -461,7 +481,13 @@ function render3D() {
     traverseBSP(state.root);
   }
   for (let i = 0; i < state.faces.length; i++) {
-    drawFace(state.faces[i]);
+    const f = state.faces[i];
+    if (drawn[f.id]) continue;
+    if (visLeaves) {
+      const fLeaf = getLeaf([f.cx, f.cy, f.cz]);
+      if (fLeaf > 0 && !visLeaves[fLeaf]) continue;
+    }
+    drawFace(f);
   }
 }
 
