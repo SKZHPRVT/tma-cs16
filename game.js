@@ -446,6 +446,21 @@ function render3D() {
 
   if (state.nodes.length > 0) {
     traverseBSP(state.root);
+    // Дорисовываем полигоны энтити (ящики, парапеты и т.д.), не вошедшие в worldspawn BSP
+    const extra = [];
+    for (let i = 0; i < state.faces.length; i++) {
+      const f = state.faces[i];
+      if (!drawn[f.id]) {
+        const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
+        if (f.nx * vx + f.ny * vy + f.nz * vz <= 0) {
+          extra.push({ f, d2: vx * vx + vy * vy + vz * vz });
+        }
+      }
+    }
+    extra.sort((a, b) => b.d2 - a.d2);
+    for (let i = 0; i < extra.length; i++) {
+      drawFace(extra[i].f);
+    }
   } else {
     for (const f of state.faces) drawFace(f);
   }
