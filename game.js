@@ -11,7 +11,7 @@ function checkOrientation() {
 }
 
 function resize() {
-  DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+  DPR = window.devicePixelRatio || 1;
   W = window.innerWidth; H = window.innerHeight;
   canvas.width = W * DPR; canvas.height = H * DPR;
   canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
@@ -410,33 +410,6 @@ function clipNear(camPts) {
   return out;
 }
 
-function clipScreen(pts, w, h) {
-  const pad = 4;
-  const edges = [
-    { inside: p => p.x >= -pad, intersect: (a, b) => { const t = (-pad - a.x) / (b.x - a.x); return { x: -pad, y: a.y + (b.y - a.y) * t }; } },
-    { inside: p => p.x <= w + pad, intersect: (a, b) => { const t = (w + pad - a.x) / (b.x - a.x); return { x: w + pad, y: a.y + (b.y - a.y) * t }; } },
-    { inside: p => p.y >= -pad, intersect: (a, b) => { const t = (-pad - a.y) / (b.y - a.y); return { x: a.x + (b.x - a.x) * t, y: -pad }; } },
-    { inside: p => p.y <= h + pad, intersect: (a, b) => { const t = (h + pad - a.y) / (b.y - a.y); return { x: a.x + (b.x - a.x) * t, y: h + pad }; } }
-  ];
-  let out = pts;
-  for (let e = 0; e < 4; e++) {
-    const edge = edges[e];
-    const inp = out;
-    out = [];
-    if (!inp.length) break;
-    for (let i = 0; i < inp.length; i++) {
-      const a = inp[i];
-      const b = inp[(i + 1) % inp.length];
-      const aIn = edge.inside(a);
-      const bIn = edge.inside(b);
-      if (aIn && bIn) out.push(b);
-      else if (aIn && !bIn) out.push(edge.intersect(a, b));
-      else if (!aIn && bIn) { out.push(edge.intersect(a, b)); out.push(b); }
-    }
-  }
-  return out;
-}
-
 function render3D() {
   const p = state.player;
   const eyeX = p.x, eyeY = p.y, eyeZ = p.z;
@@ -504,18 +477,13 @@ function render3D() {
     }
     // Frustum culling: отбрасываем всё, что целиком за экраном (резкий прирост FPS)
     if (maxX < 0 || minX > W || maxY < 0 || minY > H) continue;
-    const screenPoly = (minX < -4 || maxX > W + 4 || minY < -4 || maxY > H + 4) ? clipScreen(projected, W, H) : projected;
-    if (screenPoly.length < 3) continue;
 
-    // Слой 0: пол на уровне земли (рисуется первым, чтобы никогда не срезать нижние углы коробок)
-    // Слой 1: стены, бока коробок и верхние крышки коробок
-    const isGroundFloor = (f.nz > 0.85 && f.cz <= eyeZ - 28);
-    const layer = isGroundFloor ? 0 : 1;
-    const sortDepth = avgD * 0.65 + Math.max(NEAR, minD) * 0.35;
-    visible.push({ proj: screenPoly, depth: avgD, sortDepth, layer, nz: f.nz });
+    // Приоритет для вертикальных/мелких граней над полом, чтобы пол не перекрывал низ коробок
+    const sortDepth = f.nz > 0.9 ? avgD + 12 : (avgD * 0.7 + Math.max(NEAR, minD) * 0.3);
+    visible.push({ proj: projected, depth: avgD, sortDepth, nz: f.nz });
   }
 
-  visible.sort((a, b) => (a.layer !== b.layer) ? (a.layer - b.layer) : (b.sortDepth - a.sortDepth));
+  visible.sort((a, b) => b.sortDepth - a.sortDepth);
 
   for (let idx = 0; idx < visible.length; idx++) {
     const v = visible[idx];
