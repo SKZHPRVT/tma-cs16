@@ -8,13 +8,14 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { width:100vw; height:100vh; min-width:100%; min-height:100%; overflow:hidden; background:#0a0a0a !important;
+  html, body { width:100%; height:100%; overflow:hidden; background:#0a0a0a;
     font-family: ui-monospace, 'Courier New', monospace; touch-action:none; user-select:none; color:#fff;
-    position: fixed; top:0; left:0; right:0; bottom:0; margin:0; padding:0; }
+    position: fixed; inset: 0; }
 
-  #game { display:block; position: fixed; top:0; left:calc(-1 * env(safe-area-inset-left, 0px));
-    width:calc(100vw + env(safe-area-inset-left, 0px) + env(safe-area-inset-right, 0px));
-    height:100vh; background:#0a0a0a; }
+  #game { display:block; position: fixed; inset: 0; width: 100%; height: 100%; background:#0a0a0a; }
+  body::before, body::after { content:""; position:fixed; top:0; bottom:0; width:120px; background:#0a0a0a; z-index:1; pointer-events:none; }
+  body::before { left:-120px; }
+  body::after { right:-120px; }
 
   /* Кнопка меню */
   #menu-btn { position:fixed; top:calc(8px + env(safe-area-inset-top)); right:calc(8px + env(safe-area-inset-right));
@@ -91,42 +92,16 @@
 <script>
   // === Инициализация Telegram ===
   const tg = window.Telegram?.WebApp;
-  function applyDarkTheme() {
-    if (!tg) return;
-    try { tg.setHeaderColor?.("#0a0a0a"); } catch(e) {}
-    try { tg.setBackgroundColor?.("#0a0a0a"); } catch(e) {}
-    try { tg.setBottomBarColor?.("#0a0a0a"); } catch(e) {}
-  }
-  function ensureLandscapeFullscreen() {
-    if (!tg) return;
-    applyDarkTheme();
-    if (window.innerWidth > window.innerHeight) {
-      try {
-        if (!tg.isFullscreen) tg.requestFullscreen?.();
-      } catch(e) {}
-    }
-    setTimeout(applyDarkTheme, 100);
-    setTimeout(applyDarkTheme, 400);
-  }
   if (tg) {
     tg.ready();
     tg.expand();
-    applyDarkTheme();
+    try { tg.requestFullscreen?.(); } catch(e) {}
+    try { tg.setHeaderColor?.('#0a0a0a'); } catch(e) {}
+    try { tg.setBackgroundColor?.('#0a0a0a'); } catch(e) {}
+    try { tg.setBottomBarColor?.('#0a0a0a'); } catch(e) {}
     try { tg.disableVerticalSwipes?.(); } catch(e) {}
-    ensureLandscapeFullscreen();
-    window.addEventListener("orientationchange", () => setTimeout(ensureLandscapeFullscreen, 150));
-    window.addEventListener("resize", ensureLandscapeFullscreen);
-    tg.onEvent?.("fullscreenChanged", () => {
-      applyDarkTheme();
-      window.dispatchEvent(new Event("resize"));
-    });
-    tg.onEvent?.("safeAreaChanged", () => {
-      applyDarkTheme();
-      window.dispatchEvent(new Event("resize"));
-    });
-    tg.onEvent?.("themeChanged", applyDarkTheme);
   }
 </script>
-<script type="module" src="game.js?v=34"></script>
+<script type="module" src="game.js?v=35"></script>
 </body>
 </html>
