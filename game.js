@@ -323,17 +323,17 @@ document.getElementById('crouch').addEventListener('pointerdown', e => {
 }, { passive: false });
 document.getElementById("jump").addEventListener("pointerdown", e => {
   if (state.player.onGround) {
-    state.player.vz = 270;
+    state.player.vz = 290;
     state.player.onGround = false;
-    state.player.z += 2;
+    state.player.z += 4;
   }
   e.preventDefault();
 }, { passive: false });
 window.addEventListener("keydown", e => {
   if (e.code === "Space" && state.player.onGround) {
-    state.player.vz = 270;
+    state.player.vz = 290;
     state.player.onGround = false;
-    state.player.z += 2;
+    state.player.z += 4;
   }
 });
 
@@ -397,7 +397,7 @@ function updatePlayer(dt) {
   const groundZ = findFloor(p.x, p.y, p.z, p.crouched);
   const targetZ = groundZ;
   
-  if (p.z > targetZ + 2) {
+  if (!p.onGround || p.vz > 0 || p.z > targetZ + 2) {
     p.vz -= 800 * dt;
     const nextZ = p.z + p.vz * dt;
     if (p.vz > 0 && isSolid(p.x, p.y, nextZ, p.crouched)) {
@@ -406,7 +406,7 @@ function updatePlayer(dt) {
       p.z = nextZ;
     }
     p.onGround = false;
-    if (p.z < targetZ) {
+    if (p.vz <= 0 && p.z <= targetZ) {
       p.z = targetZ;
       p.vz = 0;
       p.onGround = true;
