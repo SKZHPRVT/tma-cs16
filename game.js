@@ -425,7 +425,7 @@ function clipNear(camPts) {
 
 function render3D() {
   const p = state.player;
-  const eyeX = p.x, eyeY = p.y, eyeZ = p.z;
+  const eyeX = p.x, eyeY = p.y, eyeZ = p.z + (p.crouched ? 12 : 28);
   const yaw = p.yaw, pitch = p.pitch;
 
   ctx.fillStyle = "#0a0a0a";
