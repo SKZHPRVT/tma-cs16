@@ -75,6 +75,32 @@ async function loadScene() {
   state.root = s.root || 0;
   state.faceCapacity = s.faces.length;
 
+  // Привязываем каждый полигон ко всем BSP-листьям вокруг его вершин и центра,
+  // чтобы браш-энтити (ящики, краны) полностью входили в PVS своей комнаты
+  const leafSets = state.leafFaces.map(arr => new Set(arr || []));
+  const offsets = [, [16,0,0], [-16,0,0], [0,16,0], [0,-16,0], [0,0,16], [0,0,-16],
+, [-32,0,16], [0,32,16], [0,-32,16]
+  ];
+  for (let i = 0; i < state.faces.length; i++) {
+    const f = state.faces[i];
+    const samplePts = [[f.cx, f.cy, f.cz], ...f.pts];
+    for (let p = 0; p < samplePts.length; p++) {
+      const sp = samplePts[p];
+      for (let o = 0; o < offsets.length; o++) {
+        const off = offsets[o];
+        const l = getLeaf([
+          sp.at(0) + f.nx * 8 + off.at(0),
+          sp.at(1) + f.ny * 8 + off.at(1),
+          sp.at(2) + f.nz * 8 + off.at(2)
+        ]);
+        if (l > 0 && leafSets[l]) {
+          leafSets[l].add(f.id);
+        }
+      }
+    }
+  }
+  state.leafFaces = leafSets.map(set => Array.from(set));
+
   // Находим полигоны браш-энтити (коробки, краны), которых нет в leafFaces, и привязываем их к BSP-листьям
   const inWorld = new Set();
   for (const lf of state.leafFaces) {
@@ -128,29 +154,6 @@ function getLeaf(p) {
   return -num - 1;
 }
 
-function traceClear(x0, y0, z0, x1, y1, z1) {
-  const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
-  const dist = Math.hypot(dx, dy, dz);
-  const steps = Math.max(4, Math.ceil(dist / 16));
-  for (let s = 1; s < steps; s++) {
-    const t = s / steps;
-    if (getPointContents(x0 + dx * t, y0 + dy * t, z0 + dz * t, state.root) === -2) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function hasLineOfSight(eye, f) {
-  const ox = f.nx * 4, oy = f.ny * 4, oz = f.nz * 4;
-  if (traceClear(eye.at(0), eye.at(1), eye.at(2), f.cx + ox, f.cy + oy, f.cz + oz)) return true;
-  for (let i = 0; i < f.pts.length; i++) {
-    const pt = f.pts[i];
-    if (traceClear(eye.at(0), eye.at(1), eye.at(2), pt.at(0) + ox, pt.at(1) + oy, pt.at(2) + oz)) return true;
-  }
-  return false;
-}
-
 let _cachedLeaf = -999;
 let _cachedFaces = null;
 
@@ -176,7 +179,7 @@ function visibleFaces(eye) {
 
   const mark = (l) => {
     const ids = state.leafFaces[l];
-    if (ids) for (const id of ids) allowed.add(id);
+    if (ids) for (let i = 0; i < ids.length; i++) allowed.add(ids[i]);
   };
 
   mark(leafIdx);
@@ -189,21 +192,7 @@ function visibleFaces(eye) {
     }
   }
 
-  const res = [];
-  for (let i = 0; i < state.faces.length; i++) {
-    const f = state.faces[i];
-    if (allowed.has(f.id)) {
-      res.push(f);
-      continue;
-    }
-    const dx = f.cx - eye.at(0), dy = f.cy - eye.at(1), dz = f.cz - eye.at(2);
-    if (dx * dx + dy * dy + dz * dz <= 1000 * 1000) {
-      if (hasLineOfSight(eye, f)) {
-        res.push(f);
-      }
-    }
-  }
-
+  const res = state.faces.filter(f => allowed.has(f.id));
   _cachedLeaf = leafIdx;
   _cachedFaces = res;
   return res;
