@@ -88,6 +88,12 @@
 
 <script>
   const tg = window.Telegram?.WebApp;
+  function lockSwipes() {
+    if (!tg) return;
+    try { tg.disableVerticalSwipes?.(); } catch (e) {}
+    try { tg.isVerticalSwipesEnabled = false; } catch (e) {}
+    try { tg.enableClosingConfirmation?.(); } catch (e) {}
+  }
   if (tg) {
     tg.ready();
     tg.expand();
@@ -98,9 +104,17 @@
     if (tg.setBackgroundColor) tg.setBackgroundColor("#000000");
     if (tg.setBottomBarColor) tg.setBottomBarColor("#000000");
     if (tg.BackButton) tg.BackButton.hide();
-    if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+    lockSwipes();
+    setTimeout(lockSwipes, 150);
+    setTimeout(lockSwipes, 500);
+    try { tg.onEvent?.("fullscreenChanged", lockSwipes); } catch (e) {}
   }
+  document.addEventListener("touchmove", function(e) {
+    if (!e.target.closest || !e.target.closest("#menu")) {
+      e.preventDefault();
+    }
+  }, { passive: false });
 </script>
-<script type="module" src="game.js?v=43"></script>
+<script type="module" src="game.js?v=44"></script>
 </body>
 </html>
