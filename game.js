@@ -41,7 +41,7 @@ const state = {
   faceCapacity: 0, root: 0,
   spawnPos: { x: 0, y: 0, z: 0 },
   fps: 0, _lastFps: performance.now(), _frames: 0,
-  drawDistance: 2000
+  drawDistance: 8000
 };
 
 async function loadScene() {
@@ -123,7 +123,7 @@ function getAllowedFaces(eye) {
   const pvs = state.visibility[leafIdx];
   if (!pvs) return null;
 
-  const allowed = new Uint8Array(state.faceCapacity + 1);
+  const allowed = new Uint8Array(65536);
   const mark = (l) => {
     const ids = state.leafFaces[l];
     if (ids) for (let i = 0; i < ids.length; i++) allowed[ids[i]] = 1;
@@ -368,7 +368,7 @@ function render3D() {
   const focal = (H / 2) / Math.tan(FOV / 2);
   const cosY = Math.cos(-yaw), sinY = Math.sin(-yaw);
   const cosP = Math.cos(-pitch), sinP = Math.sin(-pitch);
-  const drawn = new Uint8Array(state.faceCapacity + 1024);
+  const drawn = new Uint8Array(65536);
 
   function drawFace(f) {
     if (!f || drawn[f.id]) return;
