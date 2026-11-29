@@ -8,11 +8,12 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { width:100%; height:100%; overflow:hidden; background:#0a0a0a;
-    font-family: ui-monospace, 'Courier New', monospace; touch-action:none; user-select:none; color:#fff;
-    position: fixed; inset: 0; }
+  html, body { width:100%; height:100%; margin:0; padding:0; overflow:hidden; background:#000000 !important;
+    font-family: ui-monospace, 'Courier New', monospace; touch-action:none; user-select:none; color:#fff; }
 
-  #game { display:block; position: fixed; top:0; left:0; width: 100vw !important; height: 100vh !important; background:#0a0a0a; }
+  #game { display:block; position: fixed; top:0; left:calc(-1 * env(safe-area-inset-left, 0px));
+    width:calc(100% + env(safe-area-inset-left, 0px) + env(safe-area-inset-right, 0px)) !important;
+    height:100% !important; background:#000000; }
   body::before, body::after { content:""; position:fixed; top:0; bottom:0; width:120px; background:#0a0a0a; z-index:1; pointer-events:none; }
   body::before { left:-120px; }
   body::after { right:-120px; }
@@ -115,6 +116,6 @@
     });
   }
 </script>
-<script type="module" src="game.js?v=37"></script>
+<script type="module" src="game.js?v=38"></script>
 </body>
 </html>

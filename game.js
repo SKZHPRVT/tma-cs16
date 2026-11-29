@@ -12,9 +12,9 @@ function checkOrientation() {
 
 function resize() {
   DPR = window.devicePixelRatio || 1;
-  const vv = window.visualViewport;
-  W = Math.round(vv ? vv.width : window.innerWidth);
-  H = Math.round(vv ? vv.height : window.innerHeight);
+  const sa = window.Telegram?.WebApp?.safeAreaInset || { left: 0, right: 0 };
+  W = Math.round(window.innerWidth + (sa.left || 0) + (sa.right || 0));
+  H = Math.round(window.innerHeight);
   canvas.width = Math.round(W * DPR);
   canvas.height = Math.round(H * DPR);
   canvas.style.width = "100vw";
