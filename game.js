@@ -12,16 +12,31 @@ function checkOrientation() {
 
 function resize() {
   DPR = window.devicePixelRatio || 1;
-  W = window.innerWidth; H = window.innerHeight;
-  canvas.width = W * DPR; canvas.height = H * DPR;
-  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  const vv = window.visualViewport;
+  W = Math.round(vv ? vv.width : window.innerWidth);
+  H = Math.round(vv ? vv.height : window.innerHeight);
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  canvas.style.width = "100vw";
+  canvas.style.height = "100vh";
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   checkOrientation();
 }
-window.addEventListener('resize', resize);
-window.addEventListener('orientationchange', () => setTimeout(resize, 100));
-if (window.visualViewport) window.visualViewport.addEventListener('resize', () => setTimeout(resize, 100));
-resize();
+function delayedResize() {
+  resize();
+  setTimeout(resize, 100);
+  setTimeout(resize, 350);
+  setTimeout(resize, 800);
+}
+window.addEventListener("resize", delayedResize);
+window.addEventListener("orientationchange", delayedResize);
+if (window.visualViewport) window.visualViewport.addEventListener("resize", delayedResize);
+if (window.Telegram?.WebApp?.onEvent) {
+  window.Telegram.WebApp.onEvent("viewportChanged", delayedResize);
+  window.Telegram.WebApp.onEvent("fullscreenChanged", delayedResize);
+  window.Telegram.WebApp.onEvent("safeAreaChanged", delayedResize);
+}
+delayedResize();
 
 const state = {
   player: { 
