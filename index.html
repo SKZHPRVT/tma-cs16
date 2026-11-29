@@ -89,15 +89,31 @@
 <script>
   // === Инициализация Telegram ===
   const tg = window.Telegram?.WebApp;
+  function applyDarkTheme() {
+    if (!tg) return;
+    try { tg.setHeaderColor?.('#0a0a0a'); } catch(e) {}
+    try { tg.setBackgroundColor?.('#0a0a0a'); } catch(e) {}
+    try { tg.setBottomBarColor?.('#0a0a0a'); } catch(e) {}
+  }
   if (tg) {
     tg.ready();
     tg.expand();
-    try { tg.requestFullscreen?.(); } catch(e) {}
-    try { tg.setHeaderColor?.('#0a0a0a'); } catch(e) {}
-    try { tg.setBackgroundColor?.('#0a0a0a'); } catch(e) {}
+    applyDarkTheme();
     try { tg.disableVerticalSwipes?.(); } catch(e) {}
+    try { tg.requestFullscreen?.(); } catch(e) {}
+    setTimeout(applyDarkTheme, 150);
+    setTimeout(applyDarkTheme, 500);
+    tg.onEvent?.('fullscreenChanged', () => {
+      applyDarkTheme();
+      window.dispatchEvent(new Event('resize'));
+    });
+    tg.onEvent?.('safeAreaChanged', () => {
+      applyDarkTheme();
+      window.dispatchEvent(new Event('resize'));
+    });
+    tg.onEvent?.('themeChanged', applyDarkTheme);
   }
 </script>
-<script type="module" src="game.js?v=31"></script>
+<script type="module" src="game.js?v=32"></script>
 </body>
 </html>
