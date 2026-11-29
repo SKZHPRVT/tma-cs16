@@ -6,7 +6,7 @@
 <meta name="full-screen" content="yes">
 <meta name="theme-color" content="#000000">
 <title>CS16 CAD</title>
-<script src="https://telegram.org/js/telegram-web-app.js" async></script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
   html, body { width:100%; height:100%; margin:0; padding:0; overflow:hidden; background:#000000;
@@ -87,9 +87,8 @@
 </div>
 
 <script>
-  function initTelegram() {
-    const tg = window.Telegram?.WebApp;
-    if (!tg) return;
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
     tg.ready();
     tg.expand();
     if (typeof tg.requestFullscreen === "function") {
@@ -97,10 +96,11 @@
     }
     if (tg.setHeaderColor) tg.setHeaderColor("#000000");
     if (tg.setBackgroundColor) tg.setBackgroundColor("#000000");
+    if (tg.setBottomBarColor) tg.setBottomBarColor("#000000");
     if (tg.BackButton) tg.BackButton.hide();
+    if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
   }
-  window.addEventListener("load", initTelegram);
 </script>
-<script type="module" src="game.js?v=42"></script>
+<script type="module" src="game.js?v=43"></script>
 </body>
 </html>
