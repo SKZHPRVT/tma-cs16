@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0a0a0a">
+<meta name="theme-color" content="#000000">
 <title>CS16 CAD</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
@@ -92,16 +92,29 @@
 <script>
   // === Инициализация Telegram ===
   const tg = window.Telegram?.WebApp;
+  function paintTgBlack() {
+    if (!tg) return;
+    try { tg.setHeaderColor?.("#000000"); } catch(e) {}
+    try { tg.setBackgroundColor?.("#000000"); } catch(e) {}
+    try { tg.setBottomBarColor?.("#000000"); } catch(e) {}
+  }
   if (tg) {
     tg.ready();
     tg.expand();
+    paintTgBlack();
     try { tg.requestFullscreen?.(); } catch(e) {}
-    try { tg.setHeaderColor?.('#0a0a0a'); } catch(e) {}
-    try { tg.setBackgroundColor?.('#0a0a0a'); } catch(e) {}
-    try { tg.setBottomBarColor?.('#0a0a0a'); } catch(e) {}
     try { tg.disableVerticalSwipes?.(); } catch(e) {}
+    setTimeout(paintTgBlack, 100);
+    setTimeout(paintTgBlack, 400);
+    ["fullscreenChanged", "safeAreaChanged", "contentSafeAreaChanged", "viewportChanged", "themeChanged"].forEach(ev => {
+      try { tg.onEvent?.(ev, paintTgBlack); } catch(e) {}
+    });
+    window.addEventListener("orientationchange", () => {
+      setTimeout(paintTgBlack, 50);
+      setTimeout(paintTgBlack, 300);
+    });
   }
 </script>
-<script type="module" src="game.js?v=35"></script>
+<script type="module" src="game.js?v=36"></script>
 </body>
 </html>
