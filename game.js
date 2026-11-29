@@ -368,7 +368,7 @@ function render3D() {
   const focal = (H / 2) / Math.tan(FOV / 2);
   const cosY = Math.cos(-yaw), sinY = Math.sin(-yaw);
   const cosP = Math.cos(-pitch), sinP = Math.sin(-pitch);
-  const drawn = new Uint8Array(state.faceCapacity + 1);
+  const drawn = new Uint8Array(state.faceCapacity + 1024);
 
   function drawFace(f) {
     if (!f || drawn[f.id]) return;
@@ -381,9 +381,9 @@ function render3D() {
     let avgDepth = 0;
     for (let i = 0; i < f.pts.length; i++) {
       const pt = f.pts[i];
-      const dx = pt[0] - eyeX;
-      const dy = pt[1] - eyeY;
-      const dz = pt[2] - eyeZ;
+      const dx = pt.at(0) - eyeX;
+      const dy = pt.at(1) - eyeY;
+      const dz = pt.at(2) - eyeZ;
       const x1 = dx * cosY - dy * sinY;
       const y1 = dx * sinY + dy * cosY;
       const y2 = y1 * cosP - dz * sinP;
@@ -432,34 +432,21 @@ function render3D() {
     }
     const node = state.nodes[nodeIdx];
     if (!node) return;
-    const dist = planeDistance(eye, node[0]);
+    const dist = planeDistance(eye, node.at(0));
     if (dist >= 0) {
-      traverseBSP(node[2]);
-      traverseBSP(node[1]);
+      traverseBSP(node.at(2));
+      traverseBSP(node.at(1));
     } else {
-      traverseBSP(node[1]);
-      traverseBSP(node[2]);
+      traverseBSP(node.at(1));
+      traverseBSP(node.at(2));
     }
   }
 
   if (state.nodes.length > 0) {
     traverseBSP(state.root);
-    const extra = [];
-    for (let i = 0; i < state.faces.length; i++) {
-      const f = state.faces[i];
-      if (!drawn[f.id]) {
-        const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
-        if (f.nx * vx + f.ny * vy + f.nz * vz <= 0) {
-          extra.push({ f, d2: vx * vx + vy * vy + vz * vz });
-        }
-      }
-    }
-    extra.sort((a, b) => b.d2 - a.d2);
-    for (let i = 0; i < extra.length; i++) {
-      drawFace(extra[i].f);
-    }
-  } else {
-    for (const f of state.faces) drawFace(f);
+  }
+  for (let i = 0; i < state.faces.length; i++) {
+    drawFace(state.faces[i]);
   }
 }
 
