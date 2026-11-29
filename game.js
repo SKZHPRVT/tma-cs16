@@ -128,6 +128,21 @@ function getLeaf(p) {
   return -num - 1;
 }
 
+function hasLineOfSight(eye, f) {
+  const tx = f.cx + f.nx * 4;
+  const ty = f.cy + f.ny * 4;
+  const tz = f.cz + f.nz * 4;
+  const steps = 8;
+  for (let s = 1; s < steps; s++) {
+    const t = s / steps;
+    const x = eye.at(0) + (tx - eye.at(0)) * t;
+    const y = eye.at(1) + (ty - eye.at(1)) * t;
+    const z = eye.at(2) + (tz - eye.at(2)) * t;
+    if (getPointContents(x, y, z, state.root) === -2) return false;
+  }
+  return true;
+}
+
 function visibleFaces(eye) {
   const leafIdx = getLeaf(eye);
   const allowed = new Set();
@@ -171,12 +186,17 @@ function visibleFaces(eye) {
     }
   }
 
-  const res = state.faces.filter(f => allowed.has(f.id));
-  if (state.entityFaces) {
-    for (let i = 0; i < state.entityFaces.length; i++) {
-      const ef = state.entityFaces[i];
-      if (visLeaves.has(ef.leaf)) {
-        res.push(ef.face);
+  const res = [];
+  for (let i = 0; i < state.faces.length; i++) {
+    const f = state.faces[i];
+    if (allowed.has(f.id)) {
+      res.push(f);
+      continue;
+    }
+    const dx = f.cx - eye.at(0), dy = f.cy - eye.at(1), dz = f.cz - eye.at(2);
+    if (dx * dx + dy * dy + dz * dz <= 900 * 900) {
+      if (hasLineOfSight(eye, f)) {
+        res.push(f);
       }
     }
   }
