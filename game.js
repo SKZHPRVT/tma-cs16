@@ -359,7 +359,6 @@ function render3D() {
   if (!state.faces.length) return;
 
   const eye = [eyeX, eyeY, eyeZ];
-  const allowed = getAllowedFaces(eye);
 
   if (!state.faceById) {
     state.faceById = new Map();
@@ -374,7 +373,6 @@ function render3D() {
   function drawFace(f) {
     if (!f || drawn[f.id]) return;
     drawn[f.id] = 1;
-    if (allowed && !allowed[f.id]) return;
 
     const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
     if (f.nx * vx + f.ny * vy + f.nz * vz > 0) return;
@@ -446,7 +444,6 @@ function render3D() {
 
   if (state.nodes.length > 0) {
     traverseBSP(state.root);
-    // Дорисовываем полигоны энтити (ящики, парапеты и т.д.), не вошедшие в worldspawn BSP
     const extra = [];
     for (let i = 0; i < state.faces.length; i++) {
       const f = state.faces[i];
