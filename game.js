@@ -37,7 +37,7 @@ const state = {
     speed: 250, crouched: false, hp: 100, ammo: 30, reserve: 90, money: 800,
     onGround: false
   },
-  input: { forward: 0, strafe: 0, fire: false, duck: false, walk: false },
+  input: { forward: 0, strafe: 0, fire: false, duck: false, walk: false, jump: false },
   look: { dx: 0, dy: 0 },
   scene: null, 
   faces: [], 
@@ -321,6 +321,22 @@ document.getElementById('crouch').addEventListener('pointerdown', e => {
   e.currentTarget.style.background = state.input.duck ? 'rgba(90,103,216,0.8)' : 'rgba(34,34,34,0.85)';
   e.preventDefault();
 }, { passive: false });
+document.getElementById("jump").addEventListener("pointerdown", e => {
+  if (state.player.onGround) {
+    state.player.vz = 270;
+    state.player.onGround = false;
+    state.player.z += 2;
+  }
+  e.preventDefault();
+}, { passive: false });
+window.addEventListener("keydown", e => {
+  if (e.code === "Space" && state.player.onGround) {
+    state.player.vz = 270;
+    state.player.onGround = false;
+    state.player.z += 2;
+  }
+});
+
 document.getElementById('run').addEventListener('pointerdown', e => {
   state.input.walk = !state.input.walk;
   state.player.speed = state.input.walk ? 130 : 250;
@@ -383,7 +399,12 @@ function updatePlayer(dt) {
   
   if (p.z > targetZ + 2) {
     p.vz -= 800 * dt;
-    p.z += p.vz * dt;
+    const nextZ = p.z + p.vz * dt;
+    if (p.vz > 0 && isSolid(p.x, p.y, nextZ, p.crouched)) {
+      p.vz = 0;
+    } else {
+      p.z = nextZ;
+    }
     p.onGround = false;
     if (p.z < targetZ) {
       p.z = targetZ;
