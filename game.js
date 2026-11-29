@@ -26,24 +26,24 @@ resize();
 const state = {
   player: { 
     x: 0, y: 0, z: 64, 
-    vz: 0, // Вертикальная скорость (для гравитации)
+    vz: 0,
     yaw: 0, pitch: 0, 
     speed: 250, crouched: false, hp: 100, ammo: 30, reserve: 90, money: 800,
-    onGround: false
+    onGround: false, wasJump: false
   },
   input: { forward: 0, strafe: 0, fire: false, duck: false, walk: false },
   look: { dx: 0, dy: 0 },
   scene: null, 
   faces: [], 
   mapBounds: null,
-  clipnodes: null,
-  planes: null,
-  playerClipRoots: [],
+  clipnodes: null, planes: null, 
+  playerClipRoots: [], duckClipRoots: [],
+  spawnPos: { x: 0, y: 0, z: 0 },
   fps: 0, _lastFps: performance.now(), _frames: 0,
 };
 
 async function loadScene() {
-  const res = await fetch('scene.json?v=13');
+  const res = await fetch('scene.json?v=14');
   const s = await res.json();
   state.scene = s;
 
@@ -59,6 +59,7 @@ async function loadScene() {
   state.clipnodes = s.clipnodes || [];
   state.planes = s.planes || [];
   state.playerClipRoots = s.playerClipRoots || [];
+  state.duckClipRoots = s.duckClipRoots || [];
   state.mapBounds = s.bounds;
 
   let spawn = { x: 0, y: 0, z: 0 };
@@ -73,6 +74,7 @@ async function loadScene() {
     }
   }
   
+  state.spawnPos = spawn;
   state.player.x = spawn.x;
   state.player.y = spawn.y;
   state.player.z = spawn.z + 36; 
@@ -80,7 +82,8 @@ async function loadScene() {
 }
 loadScene().catch(err => console.error(err));
 
-// --- Коллизии ---
+// === ФИЗИКА ИЗ SCENE.CS ===
+
 function getPointContents(x, y, z, headnode) {
   if (headnode < 0) return headnode; 
   const node = state.clipnodes[headnode];
@@ -91,24 +94,45 @@ function getPointContents(x, y, z, headnode) {
   return getPointContents(x, y, z, dist >= 0 ? node[1] : node[2]);
 }
 
-function isSolid(x, y, z) {
-  if (!state.playerClipRoots || state.playerClipRoots.length === 0) return false;
-  for (const root of state.playerClipRoots) {
+function isSolid(x, y, z, isDuck) {
+  const roots = isDuck ? state.duckClipRoots : state.playerClipRoots;
+  if (!roots || roots.length === 0) return false;
+  for (const root of roots) {
     if (getPointContents(x, y, z, root) === -2) return true;
   }
   return false;
 }
 
-// Проверка, может ли игрок встать в точку (с учётом радиуса)
-function canStandAt(x, y, z) {
-  const r = 16; // Радиус игрока
-  return !isSolid(x, y, z) &&
-         !isSolid(x + r, y, z) && !isSolid(x - r, y, z) &&
-         !isSolid(x, y + r, z) && !isSolid(x, y - r, z);
+// Проверка, можно ли стоять в точке (box check)
+function canStandAt(x, y, z, isDuck) {
+  const r = 16;
+  const h = isDuck ? 18 : 36;
+  // Проверяем 8 углов коробки игрока
+  const pts = [
+    [x-r, y-r, z-h], [x+r, y-r, z-h], [x-r, y+r, z-h], [x+r, y+r, z-h],
+    [x-r, y-r, z], [x+r, y-r, z], [x-r, y+r, z], [x+r, y+r, z]
+  ];
+  for (const pt of pts) {
+    if (isSolid(pt[0], pt[1], pt[2], isDuck)) return false;
+  }
+  return true;
 }
 
-// --- Управление ---
-// ... (джойстик, обзор, кнопки остаются как были) ...
+// Поиск высоты пола (как в Scene.GroundNear)
+function findFloor(x, y, startZ) {
+  let z = startZ;
+  // Спускаемся вниз, пока не найдем пол
+  for (let i = 0; i < 100; i++) {
+    if (isSolid(x, y, z - 1, false)) {
+      return z;
+    }
+    z -= 2;
+    if (z < -1000) break;
+  }
+  return startZ;
+}
+
+// === УПРАВЛЕНИЕ ===
 const joyEl = document.getElementById('joystick');
 const stickEl = document.getElementById('stick');
 let joyId = null, joyCenter = null;
@@ -192,14 +216,21 @@ const menu = document.getElementById('menu');
 document.getElementById('menu-btn').onclick = () => menu.classList.toggle('open');
 document.getElementById('close-menu').onclick = () => menu.classList.remove('open');
 
-
-// === ФИЗИКА С STEP-UP ===
+// === ОБНОВЛЕНИЕ ИГРОКА (ПОРТ Player.Move) ===
 function updatePlayer(dt) {
   const p = state.player;
+  dt = Math.min(dt, 0.08); // clamp
   
   p.yaw = (p.yaw + state.look.dx) % (Math.PI * 2);
   p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch - state.look.dy));
   state.look.dx = 0; state.look.dy = 0;
+
+  // 1. Присед
+  if (state.input.duck !== p.crouched) {
+    if (canStandAt(p.x, p.y, p.z, state.input.duck)) {
+      p.crouched = state.input.duck;
+    }
+  }
 
   const cos = Math.cos(p.yaw), sin = Math.sin(p.yaw);
   let mx = (state.input.strafe * cos - state.input.forward * sin);
@@ -208,22 +239,18 @@ function updatePlayer(dt) {
   if (len > 0) { mx /= len; my /= len; }
 
   const speed = p.crouched ? 110 : (state.input.walk ? 130 : 250);
-  const stepSize = 18; // Максимальная высота ступеньки (18 юнитов в CS)
+  const stepSize = 18; // Высота ступеньки
 
-  // Функция попытки движения по оси с шагом (Step Up)
-  function moveAxis(dx, dy) {
-    const nx = p.x + dx;
-    const ny = p.y + dy;
-    
-    // Если на текущей высоте свободно — просто идём
-    if (canStandAt(nx, ny, p.z)) {
+  // 2. Горизонтальное движение (с проверкой на Step Up)
+  function tryMove(nx, ny) {
+    // Если на текущей высоте свободно, идём
+    if (canStandAt(nx, ny, p.z, p.crouched)) {
       p.x = nx; p.y = ny;
       return true;
     }
-    
-    // Если упёрлись, пробуем подняться на stepSize
+    // Пробуем подняться (ступеньки)
     for (let step = 2; step <= stepSize; step += 2) {
-      if (canStandAt(nx, ny, p.z + step)) {
+      if (canStandAt(nx, ny, p.z + step, p.crouched)) {
         p.x = nx; p.y = ny; p.z += step;
         return true;
       }
@@ -231,39 +258,39 @@ function updatePlayer(dt) {
     return false;
   }
 
-  // Пробуем двигаться по X, затем по Y
-  if (Math.abs(mx) > 0) moveAxis(mx * speed * dt, 0);
-  if (Math.abs(my) > 0) moveAxis(0, my * speed * dt);
+  const nextX = p.x + mx * speed * dt;
+  const nextY = p.y + my * speed * dt;
+  
+  if (!tryMove(nextX, nextY)) {
+    // Если не удалось сдвинуться по диагонали, пробуем по осям отдельно (slide)
+    tryMove(nextX, p.y);
+    tryMove(p.x, nextY);
+  }
 
-  // Гравитация (если под ногами пусто — падаем)
-  // Высота глаз = 36. Значит, ноги на высоте p.z - 36.
-  const feetZ = p.z - 36;
+  // 3. Вертикальная физика (Гравитация и пол)
+  const feetZ = p.z - (p.crouched ? 18 : 36);
   
   // Проверяем, есть ли пол под ногами
-  if (!isSolid(p.x, p.y, feetZ - 2)) {
-    // Если под ногами пусто, падаем
-    p.vz -= 800 * dt; // Гравитация 800 юнитов/с^2
+  const groundZ = findFloor(p.x, p.y, p.z);
+  
+  if (feetZ > groundZ + 2) {
+    // Мы в воздухе — падаем
+    p.vz -= 800 * dt;
     p.z += p.vz * dt;
     
-    // Если упали в бездну (за границы карты) — возвращаем на спавн
-    if (p.z < -1000) {
-      p.x = spawn.x; p.y = spawn.y; p.z = spawn.z + 36;
+    // Если упали ниже пола, ставим на пол
+    if (p.z - (p.crouched ? 18 : 36) < groundZ) {
+      p.z = groundZ + (p.crouched ? 18 : 36);
       p.vz = 0;
+      p.onGround = true;
+    } else {
+      p.onGround = false;
     }
   } else {
-    // Мы на земле
+    // Мы на полу
+    p.z = groundZ + (p.crouched ? 18 : 36);
     p.vz = 0;
     p.onGround = true;
-    
-    // Плавно поднимаем/опускаем камеру под высоту пола
-    // Для этого ищем пол под нами
-    // (Упрощенно: если мы на земле, но камера чуть выше/ниже, корректируем)
-    for (let drop = 0; drop <= 4; drop++) {
-      if (isSolid(p.x, p.y, feetZ - drop)) {
-        p.z = p.z - drop + 36;
-        break;
-      }
-    }
   }
 }
 
@@ -272,7 +299,6 @@ const NEAR = 8;
 const FAR = 5000;
 
 function render3D() {
-  // ... (рендер остаётся как был) ...
   const p = state.player;
   const eyeX = p.x, eyeY = p.y, eyeZ = p.z;
   const yaw = p.yaw, pitch = p.pitch;
@@ -336,7 +362,6 @@ function render3D() {
   }
 }
 
-// ... HUD и loop без изменений ...
 function renderHUD() {
   const p = state.player;
   ctx.strokeStyle = '#00ff00';
