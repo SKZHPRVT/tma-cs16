@@ -26,26 +26,27 @@ resize();
 const state = {
   player: { 
     x: 0, y: 0, z: 64, 
+    vz: 0, // Вертикальная скорость (для гравитации)
     yaw: 0, pitch: 0, 
-    speed: 250, crouched: false, hp: 100, ammo: 30, reserve: 90, money: 800
+    speed: 250, crouched: false, hp: 100, ammo: 30, reserve: 90, money: 800,
+    onGround: false
   },
   input: { forward: 0, strafe: 0, fire: false, duck: false, walk: false },
   look: { dx: 0, dy: 0 },
   scene: null, 
   faces: [], 
   mapBounds: null,
-  clipnodes: null, // Для коллизий
-  planes: null,    // Плоскости для clipnodes
-  playerClipRoots: [], // Корни деревьев коллизий
+  clipnodes: null,
+  planes: null,
+  playerClipRoots: [],
   fps: 0, _lastFps: performance.now(), _frames: 0,
 };
 
 async function loadScene() {
-  const res = await fetch('scene.json?v=12');
+  const res = await fetch('scene.json?v=13');
   const s = await res.json();
   state.scene = s;
 
-  // Загружаем геометрию для рендера
   state.faces = s.faces.map(f => {
     const pts = f.points;
     let cx = 0, cy = 0, cz = 0;
@@ -55,13 +56,11 @@ async function loadScene() {
     return { id: f.id, pts, nx: f.normal[0], ny: f.normal[1], nz: f.normal[2], cx, cy, cz };
   });
 
-  // Загружаем данные для коллизий (BSP)
   state.clipnodes = s.clipnodes || [];
   state.planes = s.planes || [];
   state.playerClipRoots = s.playerClipRoots || [];
   state.mapBounds = s.bounds;
 
-  // СПАВН (как в оригинале)
   let spawn = { x: 0, y: 0, z: 0 };
   if (s.entities) {
     const ent = s.entities.find(e => e.classname === 'info_player_start') || 
@@ -74,63 +73,42 @@ async function loadScene() {
     }
   }
   
-  // Ищем высоту пола в точке спавна (через clipnodes)
   state.player.x = spawn.x;
   state.player.y = spawn.y;
-  state.player.z = spawn.z + 36; // 36 - высота глаз
+  state.player.z = spawn.z + 36; 
   state.player.yaw = 0;
-  
-  console.log(`Спавн: X=${spawn.x}, Y=${spawn.y}, Z=${state.player.z}`);
 }
 loadScene().catch(err => console.error(err));
 
-// --- Логика коллизий по clipnodes ---
-// В Half-Life clipnodes - это BSP-дерево, где каждый узел имеет плоскость и двух потомков.
-// Если мы двигаемся, мы проверяем позицию: если точка "внутри" стены - откатываем.
-
+// --- Коллизии ---
 function getPointContents(x, y, z, headnode) {
-  // Если headnode отрицательный, это лист (пустота или стена)
-  if (headnode < 0) {
-    // В clipnodes листы: -1 = пусто, -2 = стена (обычно)
-    return headnode; 
-  }
-  
+  if (headnode < 0) return headnode; 
   const node = state.clipnodes[headnode];
-  if (!node) return -1; // Если узла нет, считаем пустотой
-
-  // node = [planeIndex, child0, child1]
-  const planeIdx = node[0];
-  const plane = state.planes[planeIdx];
+  if (!node) return -1;
+  const plane = state.planes[node[0]];
   if (!plane) return -1;
-
-  // Плоскость: normalX, normalY, normalZ, distance
-  const nx = plane[0], ny = plane[1], nz = plane[2], d = plane[3];
-  
-  // Расстояние от точки до плоскости
-  const dist = x * nx + y * ny + z * nz - d;
-  
-  // Если dist > 0, идем в одного потомка, иначе в другого
-  if (dist >= 0) {
-    return getPointContents(x, y, z, node[1]);
-  } else {
-    return getPointContents(x, y, z, node[2]);
-  }
+  const dist = x * plane[0] + y * plane[1] + z * plane[2] - plane[3];
+  return getPointContents(x, y, z, dist >= 0 ? node[1] : node[2]);
 }
 
 function isSolid(x, y, z) {
   if (!state.playerClipRoots || state.playerClipRoots.length === 0) return false;
-  
-  // Проверяем все корни (их может быть несколько для разных частей тела)
   for (const root of state.playerClipRoots) {
-    const contents = getPointContents(x, y, z, root);
-    // В Half-Life: -1 = пусто, -2 = стена, -3 = вода и т.д.
-    // Если contents == -2 (стена), значит точка внутри стены
-    if (contents === -2) return true;
+    if (getPointContents(x, y, z, root) === -2) return true;
   }
   return false;
 }
 
+// Проверка, может ли игрок встать в точку (с учётом радиуса)
+function canStandAt(x, y, z) {
+  const r = 16; // Радиус игрока
+  return !isSolid(x, y, z) &&
+         !isSolid(x + r, y, z) && !isSolid(x - r, y, z) &&
+         !isSolid(x, y + r, z) && !isSolid(x, y - r, z);
+}
+
 // --- Управление ---
+// ... (джойстик, обзор, кнопки остаются как были) ...
 const joyEl = document.getElementById('joystick');
 const stickEl = document.getElementById('stick');
 let joyId = null, joyCenter = null;
@@ -165,7 +143,6 @@ function joyEnd(e) {
 joyEl.addEventListener('pointerup', joyEnd);
 joyEl.addEventListener('pointercancel', joyEnd);
 
-// Обзор
 let lookId = null, lookLast = null;
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerId === joyId) return;
@@ -188,7 +165,6 @@ function lookEnd(e) {
 canvas.addEventListener('pointerup', lookEnd);
 canvas.addEventListener('pointercancel', lookEnd);
 
-// Кнопки
 document.getElementById('fire').addEventListener('pointerdown', e => {
   state.input.fire = true;
   if (state.player.ammo > 0) {
@@ -216,6 +192,8 @@ const menu = document.getElementById('menu');
 document.getElementById('menu-btn').onclick = () => menu.classList.toggle('open');
 document.getElementById('close-menu').onclick = () => menu.classList.remove('open');
 
+
+// === ФИЗИКА С STEP-UP ===
 function updatePlayer(dt) {
   const p = state.player;
   
@@ -230,45 +208,63 @@ function updatePlayer(dt) {
   if (len > 0) { mx /= len; my /= len; }
 
   const speed = p.crouched ? 110 : (state.input.walk ? 130 : 250);
+  const stepSize = 18; // Максимальная высота ступеньки (18 юнитов в CS)
+
+  // Функция попытки движения по оси с шагом (Step Up)
+  function moveAxis(dx, dy) {
+    const nx = p.x + dx;
+    const ny = p.y + dy;
+    
+    // Если на текущей высоте свободно — просто идём
+    if (canStandAt(nx, ny, p.z)) {
+      p.x = nx; p.y = ny;
+      return true;
+    }
+    
+    // Если упёрлись, пробуем подняться на stepSize
+    for (let step = 2; step <= stepSize; step += 2) {
+      if (canStandAt(nx, ny, p.z + step)) {
+        p.x = nx; p.y = ny; p.z += step;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Пробуем двигаться по X, затем по Y
+  if (Math.abs(mx) > 0) moveAxis(mx * speed * dt, 0);
+  if (Math.abs(my) > 0) moveAxis(0, my * speed * dt);
+
+  // Гравитация (если под ногами пусто — падаем)
+  // Высота глаз = 36. Значит, ноги на высоте p.z - 36.
+  const feetZ = p.z - 36;
   
-  // Пробуем шагнуть (сначала X, потом Y, потом Z)
-  // Ширина игрока ~ 32 юнита (16 в каждую сторону)
-  const radius = 16;
-  
-  const tryMove = (nx, ny, nz) => {
-    if (!state.playerClipRoots.length) return true; // Если нет данных, разрешаем все
-    // Проверяем 4 угла + центр
-    return !isSolid(nx, ny, nz) &&
-           !isSolid(nx + radius, ny, nz) &&
-           !isSolid(nx - radius, ny, nz) &&
-           !isSolid(nx, ny + radius, nz) &&
-           !isSolid(nx, ny - radius, nz);
-  };
-
-  // Пробуем двигаться по X
-  const nextX = p.x + mx * speed * dt;
-  if (tryMove(nextX, p.y, p.z)) {
-    p.x = nextX;
+  // Проверяем, есть ли пол под ногами
+  if (!isSolid(p.x, p.y, feetZ - 2)) {
+    // Если под ногами пусто, падаем
+    p.vz -= 800 * dt; // Гравитация 800 юнитов/с^2
+    p.z += p.vz * dt;
+    
+    // Если упали в бездну (за границы карты) — возвращаем на спавн
+    if (p.z < -1000) {
+      p.x = spawn.x; p.y = spawn.y; p.z = spawn.z + 36;
+      p.vz = 0;
+    }
+  } else {
+    // Мы на земле
+    p.vz = 0;
+    p.onGround = true;
+    
+    // Плавно поднимаем/опускаем камеру под высоту пола
+    // Для этого ищем пол под нами
+    // (Упрощенно: если мы на земле, но камера чуть выше/ниже, корректируем)
+    for (let drop = 0; drop <= 4; drop++) {
+      if (isSolid(p.x, p.y, feetZ - drop)) {
+        p.z = p.z - drop + 36;
+        break;
+      }
+    }
   }
-
-  // Пробуем двигаться по Y
-  const nextY = p.y + my * speed * dt;
-  if (tryMove(p.x, nextY, p.z)) {
-    p.y = nextY;
-  }
-
-  // Проверка на границы карты
-  if (state.mapBounds) {
-    const b = state.mapBounds;
-    p.x = Math.max(b[0][0] + radius, Math.min(b[1][0] - radius, p.x));
-    p.y = Math.max(b[0][1] + radius, Math.min(b[1][1] - radius, p.y));
-  }
-
-  // Проверяем пол под игроком (через clipnodes или raycast, но лучше через clipnodes)
-  // Упрощенно: ищем пол через проверку на пустоту под ногами
-  // Но в реальности нужно использовать getPointContents для поиска высоты
-  // Пока просто используем предыдущий getFloorHeight (для визуала)
-  // В идеале здесь должен быть полноценный физический движок.
 }
 
 const FOV = 90 * Math.PI / 180;
@@ -276,6 +272,7 @@ const NEAR = 8;
 const FAR = 5000;
 
 function render3D() {
+  // ... (рендер остаётся как был) ...
   const p = state.player;
   const eyeX = p.x, eyeY = p.y, eyeZ = p.z;
   const yaw = p.yaw, pitch = p.pitch;
@@ -291,11 +288,7 @@ function render3D() {
   const visible = [];
   for (const f of state.faces) {
     const vx = f.cx - eyeX, vy = f.cy - eyeY, vz = f.cz - eyeZ;
-    
-    // Backface culling (отсекаем обратные стороны)
     if (f.nx * vx + f.ny * vy + f.nz * vz > 0) continue;
-    
-    // Отсекаем слишком далекие
     if (vx*vx + vy*vy + vz*vz > FAR*FAR) continue;
 
     const n = f.pts.length;
@@ -314,14 +307,10 @@ function render3D() {
       const y2 = y1 * cosP - z1 * sinP;
       const z2 = y1 * sinP + z1 * cosP;
 
-      if (y2 <= NEAR) { ok = false; break; } // Отсекаем то, что за спиной
+      if (y2 <= NEAR) { ok = false; break; }
 
-      // Проверка на фрустум (отсекаем то, что вне экрана)
       const sx = W / 2 + (x1 / y2) * focal;
       const sy = H / 2 - (z2 / y2) * focal;
-      
-      // Если все точки за пределами экрана, можно не рисовать (упрощенно, но работает)
-      // В идеале нужен полноценный AABB тест.
       projected[i] = { x: sx, y: sy };
       if (y2 > maxD) maxD = y2;
     }
@@ -329,10 +318,8 @@ function render3D() {
     visible.push({ proj: projected, depth: maxD, nz: f.nz });
   }
 
-  // Сортируем от дальних к ближним
   visible.sort((a, b) => b.depth - a.depth);
 
-  // Отрисовка
   for (const v of visible) {
     const pts = v.proj;
     ctx.beginPath();
@@ -340,7 +327,6 @@ function render3D() {
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     ctx.closePath();
     
-    // Пол светлее, стены темнее
     ctx.fillStyle = v.nz > 0.9 ? '#1a1a1a' : '#141414';
     ctx.fill();
     
@@ -350,7 +336,7 @@ function render3D() {
   }
 }
 
-// ... HUD и loop остаются без изменений ...
+// ... HUD и loop без изменений ...
 function renderHUD() {
   const p = state.player;
   ctx.strokeStyle = '#00ff00';
