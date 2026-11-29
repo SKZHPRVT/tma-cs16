@@ -8,16 +8,11 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { width:100%; height:100%; margin:0; padding:0; overflow:hidden; background:#000000 !important;
+  html, body { width:100%; height:100%; margin:0; padding:0; overflow:hidden; background:#000000;
     font-family: ui-monospace, 'Courier New', monospace; touch-action:none; user-select:none; color:#fff; }
 
-  #game { display:block; position: fixed; top:0; left:calc(-1 * env(safe-area-inset-left, 0px));
-    width:calc(100% + env(safe-area-inset-left, 0px) + env(safe-area-inset-right, 0px)) !important;
-    height:100% !important; background:#000000; }
-  body::before, body::after { content:""; position:fixed; top:0; bottom:0; width:120px; background:#0a0a0a; z-index:1; pointer-events:none; }
-  body::before { left:-120px; }
-  body::after { right:-120px; }
-
+  #game { display:block; width:100%; height:100%; background:#000000; }
+    
   /* Кнопка меню */
   #menu-btn { position:fixed; top:calc(8px + env(safe-area-inset-top)); right:calc(8px + env(safe-area-inset-right));
     width:44px; height:44px; background:#222; color:#fff; border:1px solid #444; border-radius:8px;
@@ -91,30 +86,19 @@
 </div>
 
 <script>
-  // === Инициализация Telegram ===
   const tg = window.Telegram?.WebApp;
-  function paintTgBlack() {
-    if (!tg) return;
-    try { tg.setHeaderColor?.("#000000"); } catch(e) {}
-    try { tg.setBackgroundColor?.("#000000"); } catch(e) {}
-    try { tg.setBottomBarColor?.("#000000"); } catch(e) {}
-  }
   if (tg) {
     tg.ready();
     tg.expand();
-    paintTgBlack();
-        try { tg.disableVerticalSwipes?.(); } catch(e) {}
-    setTimeout(paintTgBlack, 100);
-    setTimeout(paintTgBlack, 400);
-    ["fullscreenChanged", "safeAreaChanged", "contentSafeAreaChanged", "viewportChanged", "themeChanged"].forEach(ev => {
-      try { tg.onEvent?.(ev, paintTgBlack); } catch(e) {}
-    });
-    window.addEventListener("orientationchange", () => {
-      setTimeout(paintTgBlack, 50);
-      setTimeout(paintTgBlack, 300);
-    });
+    if (typeof tg.requestFullscreen === "function") {
+      try { tg.requestFullscreen(); } catch (e) {}
+    }
+    if (tg.setHeaderColor) tg.setHeaderColor("#000000");
+    if (tg.setBackgroundColor) tg.setBackgroundColor("#000000");
+    if (tg.BackButton) tg.BackButton.hide();
+    try { tg.disableVerticalSwipes?.(); } catch (e) {}
   }
 </script>
-<script type="module" src="game.js?v=39"></script>
+<script type="module" src="game.js?v=40"></script>
 </body>
 </html>
