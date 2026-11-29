@@ -379,6 +379,7 @@ function render3D() {
 
     const camPts = [];
     let avgDepth = 0;
+    let inFront = false;
     for (let i = 0; i < f.pts.length; i++) {
       const pt = f.pts[i];
       const dx = pt.at(0) - eyeX;
@@ -388,9 +389,11 @@ function render3D() {
       const y1 = dx * sinY + dy * cosY;
       const y2 = y1 * cosP - dz * sinP;
       const z2 = y1 * sinP + dz * cosP;
+      if (y2 > NEAR) inFront = true;
       camPts.push({ x: x1, y: y2, z: z2 });
       avgDepth += y2;
     }
+    if (!inFront) return;
 
     const clipped = clipNear(camPts);
     if (clipped.length < 3) return;
@@ -399,13 +402,25 @@ function render3D() {
     const fog = Math.max(0, 1 - avgDepth / state.drawDistance);
     if (fog <= 0.01) return;
 
-    ctx.beginPath();
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const screenPts = new Array(clipped.length);
     for (let i = 0; i < clipped.length; i++) {
       const cp = clipped[i];
       const sx = W / 2 + (cp.x / cp.y) * focal;
       const sy = H / 2 - (cp.z / cp.y) * focal;
-      if (i === 0) ctx.moveTo(sx, sy);
-      else ctx.lineTo(sx, sy);
+      screenPts[i] = { x: sx, y: sy };
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+    // Frustum culling: если полигон целиком за пределами экрана — не рисуем
+    if (maxX < 0 || minX > W || maxY < 0 || minY > H) return;
+
+    ctx.beginPath();
+    for (let i = 0; i < screenPts.length; i++) {
+      if (i === 0) ctx.moveTo(screenPts[i].x, screenPts[i].y);
+      else ctx.lineTo(screenPts[i].x, screenPts[i].y);
     }
     ctx.closePath();
 
