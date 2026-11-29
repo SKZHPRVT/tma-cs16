@@ -78,8 +78,11 @@ async function loadScene() {
   // Привязываем каждый полигон ко всем BSP-листьям вокруг его вершин и центра,
   // чтобы браш-энтити (ящики, краны) полностью входили в PVS своей комнаты
   const leafSets = state.leafFaces.map(arr => new Set(arr || []));
-  const offsets = [, [16,0,0], [-16,0,0], [0,16,0], [0,-16,0], [0,0,16], [0,0,-16],
-, [-32,0,16], [0,32,16], [0,-32,16]
+  const offsets = [
+    {x:0,y:0,z:0},
+    {x:24,y:0,z:0}, {x:-24,y:0,z:0},
+    {x:0,y:24,z:0}, {x:0,y:-24,z:0},
+    {x:0,y:0,z:24}, {x:0,y:0,z:-24}
   ];
   for (let i = 0; i < state.faces.length; i++) {
     const f = state.faces[i];
@@ -89,9 +92,9 @@ async function loadScene() {
       for (let o = 0; o < offsets.length; o++) {
         const off = offsets[o];
         const l = getLeaf([
-          sp.at(0) + f.nx * 8 + off.at(0),
-          sp.at(1) + f.ny * 8 + off.at(1),
-          sp.at(2) + f.nz * 8 + off.at(2)
+          sp.at(0) + f.nx * 8 + off.x,
+          sp.at(1) + f.ny * 8 + off.y,
+          sp.at(2) + f.nz * 8 + off.z
         ]);
         if (l > 0 && leafSets[l]) {
           leafSets[l].add(f.id);
