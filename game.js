@@ -611,25 +611,35 @@ async function loadWeaponSprites() {
 loadWeaponSprites();
 
 function drawWeaponSkin() {
-  if (!weaponSprites) return;
+  if (!weaponSprites || !weaponSprites.weapons) return;
+  
   const p = state.player;
-  const w = weaponSprites.weapons[p.weapon];
+  // Если m4a1 нет в JSON, берём ak47, потом glock
+  let w = weaponSprites.weapons[p.weapon];
+  if (!w) w = weaponSprites.weapons['ak47'];
+  if (!w) w = weaponSprites.weapons['glock'];
   if (!w) return;
   
-  // Определяем кадр: если недавно стреляли — shoot, иначе idle
+  // Ищем кадр: shoot, fire или idle
   const isShooting = state.time - p.lastShot < 0.1;
-  const frame = isShooting ? (w.shoot || w.idle) : w.idle;
-  if (!frame) return;
+  let frame = null;
+  if (isShooting) {
+    frame = w.shoot || w.fire || w.idle;
+  } else {
+    frame = w.idle || w.shoot || w.fire;
+  }
+  if (!frame || !Array.isArray(frame)) return;
   
-  // Масштаб: спрайт 256x144, рисуем в правом нижнем углу
   const scale = Math.min(W / 800, 1.2);
   const offsetX = Math.max(0, W - 256 * scale - 20);
   const offsetY = Math.max(0, H - 144 * scale - 90);
   
-  // Рисуем пиксели
   for (const px of frame) {
+    if (!px || px.length < 5) continue;
     const [x, y, pw, ph, color] = px;
+    if (typeof color !== 'number') continue;
     ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
     ctx.fillRect(offsetX + x * scale, offsetY + y * scale, pw * scale, ph * scale);
   }
+}
 }
