@@ -617,13 +617,13 @@ function drawWeaponSkin() {
   
   // Определяем кадр: если недавно стреляли — shoot, иначе idle
   const isShooting = state.time - p.lastShot < 0.1;
-  const frame = isShooting ? (w.shoot || w.idle) : w.idle;
+  const frame = isShooting ? (w.fire || w.idle) : w.idle;
   if (!frame) return;
   
   // Масштаб: спрайт 256x144, рисуем в правом нижнем углу
   const scale = Math.min(W / 800, 1.2);
-  const offsetX = W - 256 * scale - 20;
-  const offsetY = H - 144 * scale - 90;
+  const offsetX = Math.max(0, W - 256 * scale - 20);
+  const offsetY = Math.max(0, H - 144 * scale - 90);
   
   // Рисуем пиксели
   for (const px of frame) {
