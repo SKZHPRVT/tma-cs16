@@ -538,6 +538,7 @@ function render3D() {
     ctx.lineWidth = 1.2;
     ctx.stroke();
   }
+  drawWeaponSkin();
 }
 
 function renderHUD() {
@@ -594,3 +595,40 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
+
+// === СКИНЫ ОРУЖИЯ ===
+let weaponSprites = null;
+async function loadWeaponSprites() {
+  try {
+    const res = await fetch('weapons.json');
+    weaponSprites = await res.json();
+    console.log('Weapon sprites loaded:', Object.keys(weaponSprites.weapons).length);
+  } catch (e) {
+    console.warn('Failed to load weapon sprites:', e);
+  }
+}
+loadWeaponSprites();
+
+function drawWeaponSkin() {
+  if (!weaponSprites) return;
+  const p = state.player;
+  const w = weaponSprites.weapons[p.weapon];
+  if (!w) return;
+  
+  // Определяем кадр: если недавно стреляли — shoot, иначе idle
+  const isShooting = state.time - p.lastShot < 0.1;
+  const frame = isShooting ? (w.shoot || w.idle) : w.idle;
+  if (!frame) return;
+  
+  // Масштаб: спрайт 256x144, рисуем в правом нижнем углу
+  const scale = Math.min(W / 800, 1.2);
+  const offsetX = W - 256 * scale - 20;
+  const offsetY = H - 144 * scale - 90;
+  
+  // Рисуем пиксели
+  for (const px of frame) {
+    const [x, y, pw, ph, color] = px;
+    ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
+    ctx.fillRect(offsetX + x * scale, offsetY + y * scale, pw * scale, ph * scale);
+  }
+}
