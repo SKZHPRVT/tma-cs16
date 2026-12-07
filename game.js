@@ -600,7 +600,7 @@ requestAnimationFrame(loop);
 let weaponSprites = null;
 async function loadWeaponSprites() {
   try {
-    const res = await fetch('weapons.json');
+    const res = await fetch('weapons-small.json');
     weaponSprites = await res.json();
     console.log('Weapon sprites loaded:', Object.keys(weaponSprites.weapons).length);
   } catch (e) {
