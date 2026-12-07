@@ -603,6 +603,7 @@ async function loadWeaponSprites() {
     const res = await fetch('weapons-small.json');
     weaponSprites = await res.json();
     console.log('Weapon sprites loaded:', Object.keys(weaponSprites.weapons).length);
+    console.log('m4a1 idle len:', weaponSprites.weapons.m4a1?.idle?.length);
   } catch (e) {
     console.warn('Failed to load weapon sprites:', e);
   }
@@ -610,6 +611,8 @@ async function loadWeaponSprites() {
 loadWeaponSprites();
 
 function drawWeaponSkin() {
+  ctx.fillStyle = 'red';
+  ctx.fillRect(W - 250, H - 250, 100, 100);
   if (!weaponSprites) return;
   const p = state.player;
   const w = weaponSprites.weapons[p.weapon];
