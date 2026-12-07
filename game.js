@@ -600,7 +600,7 @@ requestAnimationFrame(loop);
 let weaponSprites = null;
 async function loadWeaponSprites() {
   try {
-    const res = await fetch('weapons-small.json');
+    const res = await fetch('weapons.json');
     weaponSprites = await res.json();
     console.log('Weapon sprites loaded:', Object.keys(weaponSprites.weapons).length);
     console.log('m4a1 idle len:', weaponSprites.weapons.m4a1?.idle?.length);
@@ -611,8 +611,6 @@ async function loadWeaponSprites() {
 loadWeaponSprites();
 
 function drawWeaponSkin() {
-  ctx.fillStyle = 'red';
-  ctx.fillRect(W - 250, H - 250, 100, 100);
   if (!weaponSprites) return;
   const p = state.player;
   const w = weaponSprites.weapons[p.weapon];
@@ -620,7 +618,7 @@ function drawWeaponSkin() {
   
   // Определяем кадр: если недавно стреляли — shoot, иначе idle
   const isShooting = state.time - p.lastShot < 0.1;
-  const frame = isShooting ? (w.fire || w.idle) : w.idle;
+  const frame = isShooting ? (w.shoot || w.idle) : w.idle;
   if (!frame) return;
   
   // Масштаб: спрайт 256x144, рисуем в правом нижнем углу
