@@ -445,11 +445,6 @@ function clipNear(camPts) {
 }
 
 function render3D() {
-  ctx.fillStyle = '#ff0000';
-  ctx.font = 'bold 20px monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText('DEBUG: render3D works', 10, 30);
-
   const p = state.player;
   const eyeX = p.x, eyeY = p.y, eyeZ = p.z + (p.crouched ? 12 : 28);
   const yaw = p.yaw, pitch = p.pitch;
@@ -616,30 +611,28 @@ async function loadWeaponSprites() {
 loadWeaponSprites();
 
 function drawWeaponSkin() {
-  ctx.fillStyle = '#ff0000';
-  ctx.font = 'bold 20px monospace';
-  ctx.fillText('DEBUG: drawWeaponSkin called', 10, 60);
-  ctx.fillText('weaponSprites: ' + (weaponSprites ? 'loaded' : 'NULL'), 10, 90);
-  if (weaponSprites && weaponSprites.weapons) {
-    ctx.fillText('m4a1: ' + (weaponSprites.weapons.m4a1 ? 'exists' : 'MISSING'), 10, 120);
-  }
-
   if (!weaponSprites || !weaponSprites.weapons) return;
   
   const p = state.player;
-  let w = weaponSprites.weapons[p.weapon] || weaponSprites.weapons['ak47'] || weaponSprites.weapons['glock'];
+  // Если m4a1 нет в JSON, берём ak47, потом glock
+  let w = weaponSprites.weapons[p.weapon];
+  if (!w) w = weaponSprites.weapons['ak47'];
+  if (!w) w = weaponSprites.weapons['glock'];
   if (!w) return;
   
+  // Ищем кадр: shoot, fire или idle
   const isShooting = state.time - p.lastShot < 0.1;
-  const frame = isShooting ? (w.fire || w.shoot || w.idle) : w.idle;  // fire, не shoot!
+  let frame = null;
+  if (isShooting) {
+    frame = w.shoot || w.fire || w.idle;
+  } else {
+    frame = w.idle || w.shoot || w.fire;
+  }
   if (!frame || !Array.isArray(frame)) return;
   
-  // Рисуем В ЦЕНТРЕ ЭКРАНА, большой (для теста)
-  const scale = 2.0;
-  const spriteW = 256 * scale;
-  const spriteH = 144 * scale;
-  const offsetX = (W - spriteW) / 2;
-  const offsetY = (H - spriteH) / 2;
+  const scale = Math.min(W / 800, 1.2);
+  const offsetX = Math.max(0, W - 256 * scale - 20);
+  const offsetY = Math.max(0, H - 144 * scale - 90);
   
   for (const px of frame) {
     if (!px || px.length < 5) continue;
@@ -648,11 +641,5 @@ function drawWeaponSkin() {
     ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
     ctx.fillRect(offsetX + x * scale, offsetY + y * scale, pw * scale, ph * scale);
   }
-  
-  // Отладочный текст
-  ctx.fillStyle = '#ff0';
-  ctx.font = '16px monospace';
-  ctx.fillText('SKIN: ' + p.weapon + ' (' + frame.length + ' px)', 20, 20);
-}
 }
 }
