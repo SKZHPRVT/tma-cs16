@@ -445,6 +445,11 @@ function clipNear(camPts) {
 }
 
 function render3D() {
+  ctx.fillStyle = '#ff0000';
+  ctx.font = 'bold 20px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('DEBUG: render3D works', 10, 30);
+
   const p = state.player;
   const eyeX = p.x, eyeY = p.y, eyeZ = p.z + (p.crouched ? 12 : 28);
   const yaw = p.yaw, pitch = p.pitch;
@@ -611,6 +616,14 @@ async function loadWeaponSprites() {
 loadWeaponSprites();
 
 function drawWeaponSkin() {
+  ctx.fillStyle = '#ff0000';
+  ctx.font = 'bold 20px monospace';
+  ctx.fillText('DEBUG: drawWeaponSkin called', 10, 60);
+  ctx.fillText('weaponSprites: ' + (weaponSprites ? 'loaded' : 'NULL'), 10, 90);
+  if (weaponSprites && weaponSprites.weapons) {
+    ctx.fillText('m4a1: ' + (weaponSprites.weapons.m4a1 ? 'exists' : 'MISSING'), 10, 120);
+  }
+
   if (!weaponSprites || !weaponSprites.weapons) return;
   
   const p = state.player;
